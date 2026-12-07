@@ -1,0 +1,60 @@
+[
+  {
+    "data": "2026-12-07",
+    "godzina": "15:37",
+    "dzien_tygodnia": "Poniedziałek",
+    "czy_weekend": false,
+    "swiaty": {
+      "aether": 115,
+      "aldous": 63,
+      "berufs": 48,
+      "brutal": 34,
+      "classic": 170,
+      "fobos": 72,
+      "gefion": 95,
+      "gordion": 214,
+      "hutena": 133,
+      "jaruna": 96,
+      "katahha": 158,
+      "lelwani": 124,
+      "luvia": 803,
+      "majuna": 172,
+      "nomada": 93,
+      "perkun": 81,
+      "tarhuna": 141,
+      "telawel": 107,
+      "tempest": 55,
+      "zemyna": 102,
+      "zorza": 161
+    }
+  },
+  {
+    "data": "2026-12-07",
+    "godzina": "15:38",
+    "dzien_tygodnia": "Poniedziałek",
+    "czy_weekend": false,
+    "swiaty": {
+      "aether": 108,
+      "aldous": 60,
+      "berufs": 51,
+      "brutal": 28,
+      "classic": 166,
+      "fobos": 70,
+      "gefion": 88,
+      "gordion": 199,
+      "hutena": 131,
+      "jaruna": 95,
+      "katahha": 156,
+      "lelwani": 130,
+      "luvia": 785,
+      "majuna": 178,
+      "nomada": 90,
+      "perkun": 86,
+      "tarhuna": 142,
+      "telawel": 113,
+      "tempest": 47,
+      "zemyna": 105,
+      "zorza": 147
+    }
+  }
+]
