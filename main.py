@@ -7,7 +7,6 @@ from rich.prompt import Prompt
 from rich.table import Table
 
 from check_world import menu as menu_przedzialow
-from clan_analyzer import menu_klanow
 from collector import (
     PLIK_HISTORII,
     PLIK_PRZEDZIALOW,
@@ -32,7 +31,7 @@ def pokaz_status_na_zywo():
     wyniki = []
 
     with console.status("[bold cyan]Pobieranie statusu wszystkich światów...[/bold cyan]"):
-        with ThreadPoolExecutor(max_workers=10) as executor:
+        with ThreadPoolExecutor(max_workers=5) as executor:
             for swiat, online, _ in executor.map(pobierz_dane_swiata, SWIATY):
                 wyniki.append((swiat, online))
 
@@ -161,17 +160,16 @@ def menu_glowne():
             Panel.fit(
                 "[bold]1.[/bold] Status na żywo (wszystkie światy)\n"
                 "[bold]2.[/bold] Sprawdź przedział poziomowy i profesje (na żywo)\n"
-                "[bold]3.[/bold] Analiza rywalizacji i dominacji klanowej (na żywo)\n"
-                "[bold]4.[/bold] Historia populacji (średnie ze wszystkich pomiarów)\n"
-                "[bold]5.[/bold] Historia przedziałów poziomowych i profesji (z JSON)\n"
-                "[bold]6.[/bold] Zapisz ręcznie aktualną migawkę do obu plików JSON\n"
+                "[bold]3.[/bold] Historia populacji (średnie ze wszystkich pomiarów)\n"
+                "[bold]4.[/bold] Historia przedziałów poziomowych i profesji (z JSON)\n"
+                "[bold]5.[/bold] Zapisz ręcznie aktualną migawkę do obu plików JSON\n"
                 "[bold]0.[/bold] Wyjście",
                 title="[bold cyan]MargoWorlds CLI[/bold cyan]",
                 border_style="cyan",
             )
         )
 
-        wybor = Prompt.ask("Wybierz opcję", choices=["0", "1", "2", "3", "4", "5", "6"], default="1")
+        wybor = Prompt.ask("Wybierz opcję", choices=["0", "1", "2", "3", "4", "5"], default="1")
 
         if wybor == "0":
             console.print("[dim]Zamykanie MargoWorlds...[/dim]")
@@ -181,12 +179,10 @@ def menu_glowne():
         elif wybor == "2":
             menu_przedzialow()
         elif wybor == "3":
-            menu_klanow()
-        elif wybor == "4":
             pokaz_historie_populacji()
-        elif wybor == "5":
+        elif wybor == "4":
             pokaz_historie_przedzialow()
-        elif wybor == "6":
+        elif wybor == "5":
             with console.status("[bold cyan]Zbieranie migawki...[/bold cyan]"):
                 zbierz_migawke()
             console.print("[green]Zapisano migawkę do obu plików JSON![/green]")

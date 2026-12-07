@@ -75,11 +75,3 @@ def wyciagnij_lvl(gracz):
     if isinstance(lvl, str) and lvl.isdigit():
         return int(lvl)
     return None
-
-
-def wyciagnij_klan(gracz):
-    for klucz in ("g", "clan", "c", "guild"):
-        wartosc = gracz.get(klucz)
-        if isinstance(wartosc, str) and wartosc.strip():
-            return wartosc.strip()
-    return ""
