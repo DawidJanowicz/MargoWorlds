@@ -1,25 +1,26 @@
 import json
 import os
-import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from zoneinfo import ZoneInfo
-import requests
 
-SWIATY = [
-    "aether", "aldous", "berufs", "brutal", "classic",
-    "fobos", "gefion", "gordion", "hutena", "jaruna",
-    "katahha", "lelwani", "luvia", "majuna", "nomada",
-    "perkun", "tarhuna", "telawel", "tempest", "zemyna",
-    "zorza"
-]
-
-DNI_TYGODNIA_PL = [
-    "Poniedziałek", "Wtorek", "Środa", "Czwartek",
-    "Piątek", "Sobota", "Niedziela"
-]
+from config import (
+    PROFESJE,
+    PRZEDZIALY_KLUCZE,
+    SWIATY,
+    pobierz_surowy_online,
+    wyciagnij_lvl,
+)
 
 PLIK_HISTORII = "data/historia_populacji.json"
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+PLIK_PRZEDZIALOW = "data/historia_przedzialow.json"
+
+DNI_TYGODNIA = [
+    "poniedziałek", "wtorek", "środa", "czwartek",
+    "piątek", "sobota", "niedziela"
+]
+
+KLUCZE_PROFESJI = tuple(PROFESJE.keys())
 
 
 def wczytaj_json(sciezka, domyslna):
@@ -38,50 +39,81 @@ def zapisz_json(sciezka, dane):
         json.dump(dane, f, ensure_ascii=False, indent=2)
 
 
-def pobierz_liczbe_online(swiat, max_proby=3):
-    url = f"https://staticinfo.margonem.pl/online/{swiat.lower()}.json"
-    for proba in range(1, max_proby + 1):
-        try:
-            resp = requests.get(url, headers=HEADERS, timeout=15)
-            if resp.status_code == 200:
-                return len(resp.json())
-            print(f"[{swiat}] Kod HTTP {resp.status_code} (próba {proba}/{max_proby})")
-        except requests.RequestException as e:
-            print(f"[{swiat}] Błąd połączenia: {e} (próba {proba}/{max_proby})")
+def przypisz_przedzial(lvl):
+    if lvl <= 50:
+        return "1-50"
+    elif lvl <= 100:
+        return "51-100"
+    elif lvl <= 150:
+        return "101-150"
+    elif lvl <= 200:
+        return "151-200"
+    elif lvl <= 250:
+        return "201-250"
+    elif lvl <= 299:
+        return "251-299"
+    return "300+"
 
-        if proba < max_proby:
-            time.sleep(2)
 
-    return None
+def pobierz_dane_swiata(swiat):
+    online = pobierz_surowy_online(swiat, proby=3)
+    if online is None:
+        return swiat, None, None
 
-
-def zbierz_dane():
-    historia = wczytaj_json(PLIK_HISTORII, [])
-    
-    # Czas lokalny w Polsce (automatycznie obsługuje czas letni/zimowy)
-    teraz_pl = datetime.now(ZoneInfo("Europe/Warsaw"))
-    data_str = teraz_pl.strftime("%Y-%m-%d")
-    godzina_str = teraz_pl.strftime("%H:%M")
-    nr_dnia = teraz_pl.weekday()  # 0 = Poniedziałek, 6 = Niedziela
-
-    wpis = {
-        "data": data_str,
-        "godzina": godzina_str,
-        "dzien_tygodnia": DNI_TYGODNIA_PL[nr_dnia],
-        "czy_weekend": nr_dnia >= 5,
-        "swiaty": {}
+    statystyki_przedzialow = {
+        prz: {"suma": 0, **{k: 0 for k in KLUCZE_PROFESJI}}
+        for prz in PRZEDZIALY_KLUCZE
     }
 
-    for swiat in SWIATY:
-        liczba = pobierz_liczbe_online(swiat)
-        wpis["swiaty"][swiat] = liczba
-        status = f"{liczba} online" if liczba is not None else "BŁĄD (zapisano null)"
-        print(f"[{data_str} {godzina_str}] {swiat.capitalize():<10}: {status}")
-        time.sleep(0.3)
+    for g in online:
+        lvl = wyciagnij_lvl(g)
+        if lvl is not None and lvl >= 1:
+            prz = przypisz_przedzial(lvl)
+            statystyki_przedzialow[prz]["suma"] += 1
 
-    historia.append(wpis)
-    zapisz_json(PLIK_HISTORII, historia)
+            prof = g.get("p")
+            if prof in KLUCZE_PROFESJI:
+                statystyki_przedzialow[prz][prof] += 1
+
+    return swiat, len(online), statystyki_przedzialow
+
+
+def zbierz_migawke():
+    teraz = datetime.now(ZoneInfo("Europe/Warsaw"))
+    dzien_idx = teraz.weekday()
+
+    wyniki_populacji = {}
+    wyniki_przedzialow = {}
+
+    with ThreadPoolExecutor(max_workers=5) as executor:
+        for swiat, liczba_online, detale in executor.map(pobierz_dane_swiata, SWIATY):
+            wyniki_populacji[swiat] = liczba_online
+            wyniki_przedzialow[swiat] = detale
+
+    wspolne_metadane = {
+        "data": teraz.strftime("%Y-%m-%d"),
+        "godzina": teraz.strftime("%H:%M"),
+        "dzien_tygodnia": DNI_TYGODNIA[dzien_idx],
+        "czy_weekend": dzien_idx >= 5,
+    }
+
+    # Ogolny
+    wpis_populacji = {**wspolne_metadane, "swiaty": wyniki_populacji}
+    historia_pop = wczytaj_json(PLIK_HISTORII, [])
+    historia_pop.append(wpis_populacji)
+    zapisz_json(PLIK_HISTORII, historia_pop)
+
+    # Z przedzialami i prof
+    wpis_przedzialow = {**wspolne_metadane, "swiaty": wyniki_przedzialow}
+    historia_prz = wczytaj_json(PLIK_PRZEDZIALOW, [])
+    historia_prz.append(wpis_przedzialow)
+    zapisz_json(PLIK_PRZEDZIALOW, historia_prz)
+
+    print(
+        f"[{wpis_populacji['data']} {wpis_populacji['godzina']}] "
+        f"Zapisano populację oraz rozkład przedziałów/profesji dla {len(SWIATY)} światów."
+    )
 
 
 if __name__ == "__main__":
-    zbierz_dane()
+    zbierz_migawke()
