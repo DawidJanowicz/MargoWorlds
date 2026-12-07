@@ -12,6 +12,10 @@ jobs:
   scrape:
     runs-on: ubuntu-latest
     steps:
+      - name: Log czasu uruchomienia
+        run: |
+          echo "Zdarzenie: ${{ github.event_name }}"
+          echo "Uruchomiono o (UTC): $(date -u +'%Y-%m-%d %H:%M:%S')"
       - name: Pobranie repozytorium
         uses: actions/checkout@v4
 
@@ -31,4 +35,4 @@ jobs:
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
           git add data/*.json
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Aktualizacja statystyk serwerów" && git push)
+          git diff --staged --quiet || (git commit -m "Aktualizacja statystyk" && git pull --rebase && git push)
