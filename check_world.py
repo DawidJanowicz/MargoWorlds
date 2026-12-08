@@ -1,3 +1,5 @@
+import json
+import os
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +15,80 @@ from config import (
 )
 
 console = Console()
+PLIK_MOBY = "data/moby.json"
+
+KATEGORIE_MOBOW = [
+    ("elita_ii", "Elity II", "yellow"),
+    ("herosi", "Herosi", "cyan"),
+    ("kolosi", "Kolosi", "magenta"),
+    ("tytani", "Tytani", "red"),
+]
+
+
+def wczytaj_moby():
+    if not os.path.exists(PLIK_MOBY):
+        return {}
+    try:
+        with open(PLIK_MOBY, "r", encoding="utf-8") as f:
+            dane = json.load(f)
+        return dane if isinstance(dane, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def wyswietl_moby_w_przedziale(min_lvl, max_lvl):
+    dane = wczytaj_moby()
+    if not dane:
+        return
+
+    znalezione_linie = []
+    for klucz, etykieta, kolor in KATEGORIE_MOBOW:
+        lista = dane.get(klucz, [])
+        pasujace = [
+            f"[{kolor}]{m['nazwa']}[/{kolor}] [dim]({m['poziom']} lvl)[/dim]"
+            for m in lista
+            if isinstance(m, dict)
+            and isinstance(m.get("poziom"), int)
+            and min_lvl <= m["poziom"] <= max_lvl
+        ]
+        if pasujace:
+            znalezione_linie.append(f"[bold {kolor}]{etykieta}:[/bold {kolor}] {', '.join(pasujace)}")
+
+    if znalezione_linie:
+        console.print()
+        for linia in znalezione_linie:
+            console.print(linia)
+
+
+def wyswietl_liste_graczy(pasujacy, wybrany_swiat, etykieta_przedzialu):
+    decyzja = input("\nWyświetlić nazwy graczy z tego przedziału? (t/n, Enter = n): ").strip().lower()
+
+    if decyzja not in ("t", "tak", "y", "yes"):
+        return
+
+    do_wyswietlenia = sorted(
+        pasujacy,
+        key=lambda g: (-(wyciagnij_lvl(g) or 0), str(g.get("n", "")).lower()),
+    )
+
+    tabela = Table(
+        title=f"Gracze online: {wybrany_swiat.capitalize()} ({etykieta_przedzialu}) — {len(do_wyswietlenia)}",
+        header_style="bold white",
+    )
+    tabela.add_column("Lp.", justify="right", style="dim")
+    tabela.add_column("Nick", style="bold")
+    tabela.add_column("Poziom", justify="right", style="cyan")
+    tabela.add_column("Profesja")
+
+    for idx, gracz in enumerate(do_wyswietlenia, start=1):
+        nick = str(gracz.get("n", "-"))
+        lvl = wyciagnij_lvl(gracz)
+        lvl_str = str(lvl) if lvl is not None else "-"
+        kod_prof = gracz.get("p", "")
+        nazwa_prof = PROFESJE.get(kod_prof, kod_prof or "-")
+        tabela.add_row(str(idx), nick, lvl_str, nazwa_prof)
+
+    console.print(tabela)
 
 
 def pobierz_dane_swiata(swiat):
@@ -60,6 +136,7 @@ def sprawdz_swiat(wybrany_swiat):
 
     if not pasujacy:
         console.print("[yellow]Brak graczy w tym przedziale poziomowym.[/yellow]")
+        wyswietl_moby_w_przedziale(min_lvl, max_lvl)
         return
 
     licznik_prof = Counter(g.get("p", "") for g in pasujacy)
@@ -75,6 +152,8 @@ def sprawdz_swiat(wybrany_swiat):
         tabela.add_row(nazwa, str(ilosc), f"{udzial}%")
 
     console.print(tabela)
+    wyswietl_moby_w_przedziale(min_lvl, max_lvl)
+    wyswietl_liste_graczy(pasujacy, wybrany_swiat, etykieta)
 
 
 def porownaj_wszystkie_swiaty(lista_swiatow, etykieta_zakresu):
@@ -129,6 +208,7 @@ def porownaj_wszystkie_swiaty(lista_swiatow, etykieta_zakresu):
             tabela.add_row(formatuj_swiat_rich(swiat), str(w_prz), str(wszyscy), top_opis)
 
     console.print(tabela)
+    wyswietl_moby_w_przedziale(min_lvl, max_lvl)
 
 
 def menu():

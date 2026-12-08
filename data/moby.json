@@ -1,0 +1,626 @@
+{
+  "elita_ii": [
+    {
+      "nazwa": "Mushita",
+      "poziom": 23
+    },
+    {
+      "nazwa": "Kotołak Tropiciel",
+      "poziom": 27
+    },
+    {
+      "nazwa": "Shae Phu",
+      "poziom": 30
+    },
+    {
+      "nazwa": "Zorg Jednooki Baron",
+      "poziom": 33
+    },
+    {
+      "nazwa": "Władca rzek",
+      "poziom": 37
+    },
+    {
+      "nazwa": "Gobbos",
+      "poziom": 40
+    },
+    {
+      "nazwa": "Tyrtajos",
+      "poziom": 42
+    },
+    {
+      "nazwa": "Szczęt alias Gładki",
+      "poziom": 47
+    },
+    {
+      "nazwa": "Tollok Shimger",
+      "poziom": 47
+    },
+    {
+      "nazwa": "Agar",
+      "poziom": 51
+    },
+    {
+      "nazwa": "Razuglag Oklash",
+      "poziom": 51
+    },
+    {
+      "nazwa": "Foverk Turrim",
+      "poziom": 57
+    },
+    {
+      "nazwa": "Owadzia Matka",
+      "poziom": 58
+    },
+    {
+      "nazwa": "Furruk Kozug",
+      "poziom": 66
+    },
+    {
+      "nazwa": "Vari Kruger",
+      "poziom": 66
+    },
+    {
+      "nazwa": "Jotun",
+      "poziom": 70
+    },
+    {
+      "nazwa": "Tollok Atamatu",
+      "poziom": 73
+    },
+    {
+      "nazwa": "Tollok Utumutu",
+      "poziom": 73
+    },
+    {
+      "nazwa": "Lisz",
+      "poziom": 75
+    },
+    {
+      "nazwa": "Grabarz świątynny",
+      "poziom": 80
+    },
+    {
+      "nazwa": "Podły zbrojmistrz",
+      "poziom": 82
+    },
+    {
+      "nazwa": "Wielka Stopa",
+      "poziom": 82
+    },
+    {
+      "nazwa": "Choukker",
+      "poziom": 84
+    },
+    {
+      "nazwa": "Nadzorczyni krasnoludów",
+      "poziom": 88
+    },
+    {
+      "nazwa": "Morthen",
+      "poziom": 89
+    },
+    {
+      "nazwa": "Leśne Widmo",
+      "poziom": 92
+    },
+    {
+      "nazwa": "Żelazoręki Ohydziarz",
+      "poziom": 92
+    },
+    {
+      "nazwa": "Goplana",
+      "poziom": 93
+    },
+    {
+      "nazwa": "Gnom Figlid",
+      "poziom": 96
+    },
+    {
+      "nazwa": "Centaur Zyfryd",
+      "poziom": 99
+    },
+    {
+      "nazwa": "Kambion",
+      "poziom": 101
+    },
+    {
+      "nazwa": "Jertek Moxos",
+      "poziom": 105
+    },
+    {
+      "nazwa": "Miłośnik magii",
+      "poziom": 108
+    },
+    {
+      "nazwa": "Miłośnik rycerzy",
+      "poziom": 108
+    },
+    {
+      "nazwa": "Miłośnik łowców",
+      "poziom": 108
+    },
+    {
+      "nazwa": "Łowca Czaszek",
+      "poziom": 112
+    },
+    {
+      "nazwa": "Ozirus Władca Hieroglifów",
+      "poziom": 115
+    },
+    {
+      "nazwa": "Morski potwór",
+      "poziom": 118
+    },
+    {
+      "nazwa": "Borgoros Garamir III",
+      "poziom": 124
+    },
+    {
+      "nazwa": "Krab pustelnik",
+      "poziom": 124
+    },
+    {
+      "nazwa": "Stworzyciel",
+      "poziom": 125
+    },
+    {
+      "nazwa": "Ifryt",
+      "poziom": 128
+    },
+    {
+      "nazwa": "Helga Opiekunka Rumu",
+      "poziom": 131
+    },
+    {
+      "nazwa": "Henry Kaprawe Oko",
+      "poziom": 131
+    },
+    {
+      "nazwa": "Młody Jack Truciciel",
+      "poziom": 131
+    },
+    {
+      "nazwa": "Eol",
+      "poziom": 135
+    },
+    {
+      "nazwa": "Grubber Ochlaj",
+      "poziom": 136
+    },
+    {
+      "nazwa": "Mistrz Worundriel",
+      "poziom": 139
+    },
+    {
+      "nazwa": "Wójt Fistuła",
+      "poziom": 144
+    },
+    {
+      "nazwa": "Teściowa Rumcajsa",
+      "poziom": 145
+    },
+    {
+      "nazwa": "Berserker Amuno",
+      "poziom": 148
+    },
+    {
+      "nazwa": "Fodug Zolash",
+      "poziom": 150
+    },
+    {
+      "nazwa": "Goons Asterus",
+      "poziom": 154
+    },
+    {
+      "nazwa": "Adariel",
+      "poziom": 155
+    },
+    {
+      "nazwa": "Burkog Lorulk",
+      "poziom": 160
+    },
+    {
+      "nazwa": "Sheba Orcza Szamanka",
+      "poziom": 160
+    },
+    {
+      "nazwa": "Duch Władcy Klanów",
+      "poziom": 165
+    },
+    {
+      "nazwa": "Bragarth Myśliwy Dusz",
+      "poziom": 170
+    },
+    {
+      "nazwa": "Fursharag Pożeracz Umysłów",
+      "poziom": 170
+    },
+    {
+      "nazwa": "Ziuggrael Strażnik Królowej",
+      "poziom": 170
+    },
+    {
+      "nazwa": "Królowa Śniegu",
+      "poziom": 175
+    },
+    {
+      "nazwa": "Lusgrathera Królowa Pramatka",
+      "poziom": 175
+    },
+    {
+      "nazwa": "Cantedewia",
+      "poziom": 177
+    },
+    {
+      "nazwa": "Chryzoprenia",
+      "poziom": 177
+    },
+    {
+      "nazwa": "Wrzosera",
+      "poziom": 177
+    },
+    {
+      "nazwa": "Ogr Stalowy Pazur",
+      "poziom": 183
+    },
+    {
+      "nazwa": "Torunia Ankelwald",
+      "poziom": 186
+    },
+    {
+      "nazwa": "Pięknotka Mięsożerna",
+      "poziom": 189
+    },
+    {
+      "nazwa": "Breheret Żelazny Łeb",
+      "poziom": 192
+    },
+    {
+      "nazwa": "Cerasus",
+      "poziom": 193
+    },
+    {
+      "nazwa": "Mysiur Myświórowy Król",
+      "poziom": 197
+    },
+    {
+      "nazwa": "Sadolia Nadzorczyni Hurys",
+      "poziom": 200
+    },
+    {
+      "nazwa": "Annaniel Wysysacz Marzeń",
+      "poziom": 204
+    },
+    {
+      "nazwa": "Bergermona Krwawa Hrabina",
+      "poziom": 204
+    },
+    {
+      "nazwa": "Gothardus Kolekcjoner Głów",
+      "poziom": 204
+    },
+    {
+      "nazwa": "Sataniel Skrytobójca",
+      "poziom": 204
+    },
+    {
+      "nazwa": "Zufulus Smakosz Serc",
+      "poziom": 205
+    },
+    {
+      "nazwa": "Czempion Furboli",
+      "poziom": 210
+    },
+    {
+      "nazwa": "Arachniregina Colosseus",
+      "poziom": 214
+    },
+    {
+      "nazwa": "Al'diphrin Ilythirahel",
+      "poziom": 218
+    },
+    {
+      "nazwa": "Marlloth Malignitas",
+      "poziom": 220
+    },
+    {
+      "nazwa": "Arytodam olbrzymi",
+      "poziom": 226
+    },
+    {
+      "nazwa": "Mocny Maddoks",
+      "poziom": 231
+    },
+    {
+      "nazwa": "Fangaj",
+      "poziom": 235
+    },
+    {
+      "nazwa": "Luna",
+      "poziom": 237
+    },
+    {
+      "nazwa": "Noumenia",
+      "poziom": 237
+    },
+    {
+      "nazwa": "Dendroculus",
+      "poziom": 240
+    },
+    {
+      "nazwa": "Silvanasus",
+      "poziom": 241
+    },
+    {
+      "nazwa": "Tolypeutes",
+      "poziom": 245
+    },
+    {
+      "nazwa": "Cuaitl Citlalin",
+      "poziom": 250
+    },
+    {
+      "nazwa": "Quetzalcoatl",
+      "poziom": 258
+    },
+    {
+      "nazwa": "Yaotl",
+      "poziom": 258
+    },
+    {
+      "nazwa": "Wabicielka",
+      "poziom": 260
+    },
+    {
+      "nazwa": "Pogardliwa Sybilla",
+      "poziom": 263
+    },
+    {
+      "nazwa": "Wysłannik Tellarów",
+      "poziom": 267
+    },
+    {
+      "nazwa": "Fovos",
+      "poziom": 270
+    },
+    {
+      "nazwa": "Chopesz",
+      "poziom": 272
+    },
+    {
+      "nazwa": "Neferkar Set",
+      "poziom": 274
+    },
+    {
+      "nazwa": "Chaegd Agnrakh",
+      "poziom": 280
+    },
+    {
+      "nazwa": "Terrozaur",
+      "poziom": 280
+    },
+    {
+      "nazwa": "Vaenra Charkhaam",
+      "poziom": 280
+    },
+    {
+      "nazwa": "Mazurnik Przybrzeżny",
+      "poziom": 284
+    },
+    {
+      "nazwa": "Nymphemonia",
+      "poziom": 287
+    },
+    {
+      "nazwa": "Artenius",
+      "poziom": 300
+    },
+    {
+      "nazwa": "Furion",
+      "poziom": 300
+    },
+    {
+      "nazwa": "Zorin",
+      "poziom": 300
+    }
+  ],
+  "herosi": [
+    {
+      "nazwa": "Domina Ecclesiae",
+      "poziom": 21
+    },
+    {
+      "nazwa": "Mietek Żul",
+      "poziom": 25
+    },
+    {
+      "nazwa": "Mroczny Patryk",
+      "poziom": 35
+    },
+    {
+      "nazwa": "Karmazynowy Mściciel",
+      "poziom": 45
+    },
+    {
+      "nazwa": "Złodziej",
+      "poziom": 51
+    },
+    {
+      "nazwa": "Zły Przewodnik",
+      "poziom": 63
+    },
+    {
+      "nazwa": "Opętany Paladyn",
+      "poziom": 74
+    },
+    {
+      "nazwa": "Piekielny Kościej",
+      "poziom": 85
+    },
+    {
+      "nazwa": "Koziec Mąciciel Ścieżek",
+      "poziom": 94
+    },
+    {
+      "nazwa": "Kochanka Nocy",
+      "poziom": 102
+    },
+    {
+      "nazwa": "Książę Kasim",
+      "poziom": 116
+    },
+    {
+      "nazwa": "Święty Braciszek",
+      "poziom": 123
+    },
+    {
+      "nazwa": "Złoty Roger",
+      "poziom": 135
+    },
+    {
+      "nazwa": "Baca bez Łowiec",
+      "poziom": 144
+    },
+    {
+      "nazwa": "Czarująca Atalia",
+      "poziom": 157
+    },
+    {
+      "nazwa": "Obłąkany Łowca Orków",
+      "poziom": 165
+    },
+    {
+      "nazwa": "Lichwiarz Grauhaz",
+      "poziom": 177
+    },
+    {
+      "nazwa": "Viviana Nandin",
+      "poziom": 185
+    },
+    {
+      "nazwa": "Przeraza",
+      "poziom": 194
+    },
+    {
+      "nazwa": "Demonis Pan Nicości",
+      "poziom": 205
+    },
+    {
+      "nazwa": "Mulher Ma",
+      "poziom": 214
+    },
+    {
+      "nazwa": "Vapor Veneno",
+      "poziom": 231
+    },
+    {
+      "nazwa": "Dęborożec",
+      "poziom": 244
+    },
+    {
+      "nazwa": "Tepeyollotl",
+      "poziom": 258
+    },
+    {
+      "nazwa": "Widmo Triady",
+      "poziom": 265
+    },
+    {
+      "nazwa": "Negthotep Czarny Kapłan",
+      "poziom": 271
+    },
+    {
+      "nazwa": "Młody Smok",
+      "poziom": 282
+    }
+  ],
+  "kolosi": [
+    {
+      "nazwa": "Mamlambo",
+      "poziom": 36
+    },
+    {
+      "nazwa": "Regulus Mętnooki",
+      "poziom": 63
+    },
+    {
+      "nazwa": "Amaimon Soploręki",
+      "poziom": 83
+    },
+    {
+      "nazwa": "Umibozu",
+      "poziom": 114
+    },
+    {
+      "nazwa": "Vashkar",
+      "poziom": 144
+    },
+    {
+      "nazwa": "Hydrokora Chimeryczna",
+      "poziom": 167
+    },
+    {
+      "nazwa": "Lulukav",
+      "poziom": 190
+    },
+    {
+      "nazwa": "Arachin Podstępny",
+      "poziom": 213
+    },
+    {
+      "nazwa": "Reuzen",
+      "poziom": 244
+    },
+    {
+      "nazwa": "Wernoradzki Drakolisz",
+      "poziom": 279
+    }
+  ],
+  "tytani": [
+    {
+      "nazwa": "Dziewicza Orlica",
+      "poziom": 51
+    },
+    {
+      "nazwa": "Zabójczy Królik",
+      "poziom": 70
+    },
+    {
+      "nazwa": "Renegat Baulus",
+      "poziom": 101
+    },
+    {
+      "nazwa": "Piekielny Arcymag",
+      "poziom": 131
+    },
+    {
+      "nazwa": "Versus Zoons",
+      "poziom": 154
+    },
+    {
+      "nazwa": "Łowczyni Wspomnień",
+      "poziom": 177
+    },
+    {
+      "nazwa": "Przyzywacz Demonów",
+      "poziom": 204
+    },
+    {
+      "nazwa": "Maddok Magua",
+      "poziom": 231
+    },
+    {
+      "nazwa": "Tezcatlipoca",
+      "poziom": 258
+    },
+    {
+      "nazwa": "Barbatos Smoczy Strażnik",
+      "poziom": 285
+    },
+    {
+      "nazwa": "Tanroth",
+      "poziom": 300
+    }
+  ]
+}

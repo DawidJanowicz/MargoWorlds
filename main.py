@@ -31,6 +31,7 @@ from config import (
     wybierz_zakres_swiatow,
     zapisz_prywatne_swiaty,
 )
+from update_moby import aktualizuj_moby
 
 console = Console()
 
@@ -232,11 +233,11 @@ def menu_swiaty_prywatne():
         else:
             console.print("  [dim]Brak zapisanych światów prywatnych.[/dim]")
 
-        console.print("\n[bold]1.[/bold] Dodaj świat prywatny (z testem dostępności API)")
-        console.print("[bold]2.[/bold] Usuń świat prywatny (z lokalnej listy)")
-        console.print("[bold]3.[/bold] Przetestuj połączenie API dla zapisanych światów")
-        console.print(f"[bold]4.[/bold] Przeskanuj i zaimportuj dostępne światy ({len(KANDYDACI_PRYWATNE)} kandydatów)")
-        console.print("[bold]0.[/bold] Powrót do menu głównego")
+        console.print("\n[bold green]1.[/bold green] Dodaj świat prywatny (z testem dostępności API)")
+        console.print("[bold yellow]2.[/bold yellow] Usuń świat prywatny (z lokalnej listy)")
+        console.print("[bold cyan]3.[/bold cyan] Przetestuj połączenie API dla zapisanych światów")
+        console.print(f"[bold magenta]4.[/bold magenta] Przeskanuj i zaimportuj dostępne światy ({len(KANDYDACI_PRYWATNE)} kandydatów)")
+        console.print("[bold red]0.[/bold red] Powrót do menu głównego")
 
         wybor = Prompt.ask("Wybierz akcję", choices=["0", "1", "2", "3", "4"], default="1")
 
@@ -332,19 +333,21 @@ def menu_glowne():
 
         console.print(
             Panel.fit(
-                "[bold]1.[/bold] Status na żywo (wszystkie / publiczne / prywatne)\n"
-                "[bold]2.[/bold] Sprawdź przedział poziomowy i profesje (na żywo)\n"
-                "[bold]3.[/bold] Historia populacji (średnie ze wszystkich pomiarów)\n"
-                "[bold]4.[/bold] Historia przedziałów poziomowych i profesji (z JSON)\n"
-                "[bold]5.[/bold] Zapisz ręcznie aktualną migawkę do plików JSON\n"
-                f"[bold]6.[/bold] Zarządzaj światami prywatnymi{etykieta_priv}\n"
-                "[bold]0.[/bold] Wyjście",
+                "[bold green]1.[/bold green] [green]Status na żywo[/green] [dim](wszystkie / publiczne / prywatne)[/dim]\n"
+                "[bold green]2.[/bold green] [green]Sprawdź przedział poziomowy, profesje i moby[/green] [dim](na żywo)[/dim]\n"
+                "[bold yellow]3.[/bold yellow] [yellow]Historia populacji[/yellow] [dim](średnie ze wszystkich pomiarów)[/dim]\n"
+                "[bold yellow]4.[/bold yellow] [yellow]Historia przedziałów poziomowych i profesji[/yellow] [dim](z JSON)[/dim]\n"
+                "[bold cyan]5.[/bold cyan] [cyan]Zapisz ręcznie aktualną migawkę do plików JSON[/cyan]\n"
+                f"[bold cyan]6.[/bold cyan] [cyan]Zarządzaj światami prywatnymi[/cyan]{etykieta_priv}\n"
+                "[bold magenta]7.[/bold magenta] [magenta]Zaktualizuj bazę mobów z forum[/magenta] "
+                "([yellow]Elity II[/yellow], [cyan]Herosi[/cyan], [magenta]Kolosi[/magenta], [red]Tytani[/red])\n"
+                "[bold red]0.[/bold red] [red]Wyjście[/red]",
                 title="[bold cyan]MargoWorlds CLI[/bold cyan]",
                 border_style="cyan",
             )
         )
 
-        wybor = Prompt.ask("Wybierz opcję", choices=["0", "1", "2", "3", "4", "5", "6"], default="1")
+        wybor = Prompt.ask("Wybierz opcję", choices=["0", "1", "2", "3", "4", "5", "6", "7"], default="1")
 
         if wybor == "0":
             console.print("[dim]Zamykanie MargoWorlds...[/dim]")
@@ -363,6 +366,12 @@ def menu_glowne():
             console.print("[green]Zapisano migawkę do plików JSON![/green]")
         elif wybor == "6":
             menu_swiaty_prywatne()
+        elif wybor == "7":
+            try:
+                console.print()
+                aktualizuj_moby()
+            except Exception as e:
+                console.print(f"[red]Błąd podczas aktualizacji bazy mobów: {e}[/red]")
 
 
 if __name__ == "__main__":
