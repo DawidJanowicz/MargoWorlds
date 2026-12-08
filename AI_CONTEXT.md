@@ -1,99 +1,46 @@
-# Kontekst dla modeli językowych (AI / LLM) — Projekt MargoWorlds
+# AI_CONTEXT.md - Dokumentacja techniczna projektu MargoWorlds
 
-Ten dokument stanowi specyfikację techniczną oraz przewodnik domenowy dla plików danych zgromadzonych w repozytorium **MargoWorlds**. Jeśli analizujesz załączone pliki JSON, stosuj się do poniższych definicji i reguł, aby uniknąć błędów interpretacyjnych.
+## 1. Cel projektu
+`MargoWorlds` to aplikacja CLI w Pythonie do monitorowania serwerów gry MMORPG Margonem na żywo oraz gromadzenia danych historycznych (populacja, przedziały poziomowe, profesje) przy użyciu GitHub Actions.
 
----
+## 2. Architektura i pliki
+- `config.py`:
+  - Przechowuje mapę 21 oficjalnych światów (`BAZOWE_SWIATY_INFO` z typami `zwykly`, `pvp`, `bez_pvp`), listę 11 zweryfikowanych aktywnych światów prywatnych (`DOMYSLNE_PRYWATNE`) oraz 51 kandydatów do skanowania (`KANDYDACI_PRYWATNE`).
+  - Łączy `DOMYSLNE_PRYWATNE` z lokalnym plikiem `data/swiaty_prywatne.json` (ignorowanym w `.gitignore`).
+  - Udostępnia współdzieloną sesję HTTP (`_SESJA = requests.Session()`) z mechanizmem retry i backoffem (`pobierz_surowy_online`), auto-skaner światów prywatnych (`skanuj_i_zapisz_prywatne_swiaty`) oraz wspólny selektor zakresu (`wybierz_zakres_swiatow` w kolejności: `1. Wszystkie`, `2. Publiczne`, `3. Prywatne`).
+- `collector.py`:
+  - Pobiera równolegle dane dla wszystkich światów (`max_workers=3` + sekwencyjna dogrywka dla nieudanych zapytań).
+  - Zapisuje dane osobno dla światów publicznych i prywatnych do 4 plików JSON w folderze `data/`.
+  - Znaczniki czasu generowane są w strefie `Europe/Warsaw` (`%Y-%m-%d %H:%M`), wraz z flagą `czy_weekend` (`bool`).
+- `check_world.py`:
+  - Interaktywny moduł analizy przedziałów poziomowych na żywo dla pojedynczego świata (rozkład profesji) lub porównania wszystkich światów w wybranym zakresie (`opcja 99`).
+- `main.py`:
+  - Główna pętla CLI oparta na bibliotece `rich` (opcje 1-6 + 0 wyjście).
+- `.github/workflows/scrape.yml`:
+  - Cykliczny workflow uruchamiający `python collector.py` i commitujący zaktualizowane pliki w `data/`.
 
-## 1. Krótkie wprowadzenie: Czym jest gra Margonem?
-**Margonem** to polska przeglądarkowa gra MMORPG w rzucie izometrycznym (2D), osadzona w świecie fantasy. 
-* **Rozgrywka:** Polega na rozwijaniu postaci (zdobywaniu poziomów doświadczenia — od 1. do 300.+), eksploracji map, wykonywaniu zadań fabularnych oraz pokonywaniu potworów.
-* **Rywalizacja o zasoby (kluczowe dla analizy danych):** W Margonem najważniejsze przedmioty zdobywa się z rzadkich przeciwników pojawiających się na konkretnych mapach w określonych odstępach czasu (**Elity II**, **Herosi**, **Tytani**). Ponieważ przeciwnicy ci są przypisani do konkretnych przedziałów poziomowych, **liczba graczy online oraz rozkład ich poziomów bezpośrednio przekładają się na konkurencję na expowiskach i przy bossach**.
+## 3. Źródło danych i struktura JSON
+- Endpoint API gry: `https://staticinfo.margonem.pl/online/{swiat}.json`
+- Format odpowiedzi z API gry (lista obiektów postaci):
+  - `a`: account ID (str)
+  - `c`: character ID (str - identyfikator postaci, nie klanu)
+  - `n`: nick postaci (str)
+  - `p`: kod profesji (`w`, `p`, `b`, `h`, `t`, `m`)
+  - `l`: poziom postaci (int lub str)
+  - `r`: ranga (int)
+- Pliki wyjściowe w `data/`:
+  - `historia_populacji.json` oraz `historia_populacji_prywatne.json`: lista obiektów `{"data": "YYYY-MM-DD HH:MM", "czy_weekend": bool, "swiaty": {"nazwa": int | null}}`.
+  - `historia_przedzialow.json` oraz `historia_przedzialow_prywatne.json`: lista obiektów `{"data": "YYYY-MM-DD HH:MM", "czy_weekend": bool, "swiaty": {"nazwa": {"1-50": {"suma": int, "w": int, ...}, ...}}}`.
 
----
+## 4. Ważne ustalenia i ograniczenia
+- Publiczne API `staticinfo.margonem.pl/online/*.json` nie zawiera informacji o klanach postaci.
+- Serwer `staticinfo.margonem.pl` nakłada limity przy zbyt dużej liczbie jednoczesnych zapytań. W całym projekcie używamy wspólnego `requests.Session()`, limitu `max_workers=3` w `ThreadPoolExecutor` oraz automatycznego ponawiania zapytań.
+- W razie braku odpowiedzi z API danego serwera zapisywana jest wartość `null` zamiast `0`, aby nie zaniżać średnich w analizach historycznych.
+- Na systemie Windows biblioteka `zoneinfo` wymaga pakietu `tzdata` zainstalowanego w środowisku wirtualnym (`venv`).
 
-## 2. Pochodzenie i częstotliwość danych
-* **Źródło:** Oficjalne, publiczne statystyki serwerów udostępniane przez twórców gry (`https://staticinfo.margonem.pl/online/{swiat}.json`).
-* **Zakres:** 21 publicznych światów gry (z wyłączeniem światów prywatnych/zamkniętych).
-* **Częstotliwość pomiarów historycznych:** Co 2 godziny (zbierane automatycznie przez GitHub Actions), z możliwymi kilkuminutowymi odchyleniami wynikającymi z kolejkowania zadań na serwerach GitHuba.
-* **Strefa czasowa:** Czas lokalny w Polsce (`Europe/Warsaw` — automatycznie uwzględniający czas zimowy CET i letni CEST).
-
----
-
-## 3. Opis plików JSON i schematów danych
-
-### A. `data/historia_populacji.json`
-Szereg czasowy rejestrujący całkowitą liczbę postaci zalogowanych na każdym z 21 światów w kolejnych punktach czasu.
-
-**Struktura pojedynczego rekordu:**
-```json
-{
-  "data": "YYYY-MM-DD",
-  "godzina": "HH:MM",
-  "dzien_tygodnia": "Poniedziałek | Wtorek | Środa | Czwartek | Piątek | Sobota | Niedziela",
-  "czy_weekend": true,
-  "swiaty": {
-    "aether": 91,
-    "aldous": 56,
-    "berufs": null
-  }
-}
-```
-
-**Zasady interpretacji:**
-* **`swiaty.<nazwa_swiata>` (`int`):** Dokładna liczba postaci zalogowanych na danym świecie w chwili pobrania próbki.
-* **`swiaty.<nazwa_swiata>` (`null`):** Oznacza **błąd sieciowy / timeout API** podczas pobierania danych dla tego konkretnego świata (po 3 próbach). **KRYTYCZNE:** Wartość `null` NIE oznacza zera graczy! Przed obliczaniem średnich, median, sum czy trendów wartości `null` muszą zostać odfiltrowane (traktowane jako `NaN`), a nie zamieniane na `0`.
-* **`czy_weekend` (`bool`):** Wartość `true` dla soboty i niedzieli (dni o wyraźnie wyższej aktywności graczy).
-
----
-
-### B. `data/rozklad_poziomow.json`
-Migawka (snapshot) generowana ręcznie przez użytkownika na żądanie, przedstawiająca rozkład poziomów postaci aktualnie zalogowanych na wybranych światach.
-
-**Struktura:**
-```json
-{
-  "classic": {
-    "300": 14,
-    "285": 3,
-    "140": 2
-  }
-}
-```
-
-**Zasady interpretacji:**
-* Klucze wewnątrz obiektu świata to **poziomy postaci** (posortowane malejąco), a wartości to **liczba zalogowanych graczy** posiadających dokładnie ten poziom.
-* Dane dla poszczególnych światów w tym pliku mogły zostać zapisane w różnych momentach czasu (w zależności od tego, kiedy użytkownik sprawdził dany serwer).
-
----
-
-## 4. Kontekst domenowy światów (Zwykłe vs Specjalistyczne)
-Porównując populację światów, model AI musi brać pod uwagę ich typ rozgrywki oraz historię, ponieważ surowa liczba graczy oznacza zupełnie inną dynamikę na różnych typach serwerów:
-
-### A. Światy specjalistyczne (PvP — oznaczone czerwoną ikoną w grze)
-* **Serwery:** `berufs`, `brutal`, `perkun`
-* **Charakterystyka:** Światy o zaostrzonych zasadach walki między graczami (PvP). Walka jest dozwolona na większości lokacji, a przegrana wiąże się z ryzykiem utraty przedmiotów lub złota.
-* **Znaczenie w analizie:** Światy te z natury przyciągają znacznie mniejszą, bardziej niszową społeczność (zazwyczaj **20–90 graczy online**). Niska populacja na tych serwerach jest ich stałą cechą konstrukcyjną, a nie oznaką „wymierania” serwera. Nie należy ich porównywać w skali 1:1 ze światami zwykłymi.
-
-### B. Najnowszy / najpopularniejszy świat zwykły (`luvia`)
-* **Serwer:** `luvia`
-* **Charakterystyka:** Najbardziej zaludniony świat publiczny, skupiający ogromną część aktywnej społeczności (często **500–1000+ graczy online** jednocześnie — wielokrotnie więcej niż jakikolwiek inny serwer).
-* **Znaczenie w analizie:** Przy obliczaniu średniego zaludnienia wszystkich światów Margonem należy podawać statystyki **zarówno z uwzględnieniem Luvii, jak i z jej wyłączeniem**, ponieważ pojedynczo mocno zawyża ona średnią globalną.
-
-### C. Światy zwykłe o ugruntowanej ekonomii i wysokich poziomach
-* **Serwery:** `classic`, `gordion`, `katahha`, `majuna`, `tarhuna`, `telawel`, `zemyna`, `zorza`
-* **Charakterystyka:** Stabilne serwery o standardowych zasadach (PvP tylko na wyznaczonych arenach i mapach czerwonych), ze średnią populacją rzędu **80–200+ osób w godzinach szczytu**. Duży odsetek graczy posiada tu wysokie poziomy (200–300+) i konkuruje głównie o wysokopoziomowe Elity II oraz Tytanów.
-
-### D. Pozostałe światy zwykłe (kameralne)
-* **Serwery:** `aether`, `aldous`, `fobos`, `gefion`, `hutena`, `jaruna`, `lelwani`, `nomada`, `tempest`
-* **Charakterystyka:** Światy o standardowych zasadach rozgrywki, ale mniejszym zagęszczeniu graczy (zazwyczaj **50–120 osób online**). Oferują spokojniejszą rozgrywkę i mniejszą konkurencję na mapach niż serwery z grupy B i C.
-
----
-
-## 5. Wzorce czasowe i wytyczne do analizy dla AI
-Analizując dane z `historia_populacji.json`, uwzględnij typową sezonowość gier MMORPG:
-1. **Godziny szczytu (*Peak hours*):** Największy ruch przypada codziennie na godziny **18:00–22:00** czasu polskiego oraz w **weekendy (`czy_weekend: true`)** od godzin południowych aż do późnego wieczora.
-2. **Godziny niskiego ruchu (*Off-peak hours*):** Między **02:00 a 10:00** liczba graczy spada do minimum (głównie gracze nocni i osoby pilnujące odradzania się rzadkich potworów).
-3. **Wykrywanie eventów:** Nagły, jednoczesny wzrost liczby graczy o 30–100% na wszystkich 21 światach w tym samym czasie wskazuje na trwające w grze wydarzenie specjalne (event sezonowy, bonusy do doświadczenia lub licytacje).
-4. **Rekomendacje dla użytkownika:** 
-   * Jeśli użytkownik szuka **spokojnego świata z wolnymi expowiskami i bezpieczną rozgrywką**, AI powinno rekomendować kameralne światy zwykłe (grupa D), odrzucając światy PvP (grupa A) mimo ich niższej populacji.
-   * Jeśli użytkownik szuka **aktywnego handlu, grup na wyprawy i żywego rynku**, AI powinno wskazać `luvia` lub najpopularniejsze serwery z grupy C.
+## 5. Stan projektu (wersja 1.4) i kolejne możliwe kroki
+- Zaimplementowano: status na żywo z filtrami zakresu (`Wszystkie / Publiczne / Prywatne`), sprawdzanie przedziałów poziomowych i profesji, rozdzielony zapis historii dla światów publicznych i prywatnych, auto-skaner światów prywatnych oraz dokumentację (`README.md`, `AI_CONTEXT.md`).
+- Planowane kierunki rozwoju:
+  1. Wyświetlanie listy konkretnych graczy online (nick, poziom, profesja) w wybranym przedziale w `check_world.py`.
+  2. Analiza godzin szczytu oraz porównanie dni roboczych vs weekendów na podstawie zebranych plików historii populacji.
+  3. Statyczny dashboard webowy na GitHub Pages (`index.html`, `style.css`, `app.js` + `Chart.js`) wizualizujący dane z plików JSON w `data/`.

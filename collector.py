@@ -1,36 +1,33 @@
 import json
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from config import (
+    BAZOWE_SWIATY_INFO,
     PROFESJE,
     PRZEDZIALY_KLUCZE,
-    SWIATY,
     pobierz_surowy_online,
+    wczytaj_prywatne_swiaty,
     wyciagnij_lvl,
 )
 
 PLIK_HISTORII = "data/historia_populacji.json"
 PLIK_PRZEDZIALOW = "data/historia_przedzialow.json"
-
-DNI_TYGODNIA = [
-    "poniedziałek", "wtorek", "środa", "czwartek",
-    "piątek", "sobota", "niedziela"
-]
-
-KLUCZE_PROFESJI = tuple(PROFESJE.keys())
+PLIK_HISTORII_PRYWATNE = "data/historia_populacji_prywatne.json"
+PLIK_PRZEDZIALOW_PRYWATNE = "data/historia_przedzialow_prywatne.json"
 
 
 def wczytaj_json(sciezka, domyslna):
-    if os.path.exists(sciezka):
+    if not os.path.exists(sciezka):
+        return domyslna
+    try:
         with open(sciezka, "r", encoding="utf-8") as f:
-            try:
-                return json.load(f)
-            except json.JSONDecodeError:
-                return domyslna
-    return domyslna
+            return json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return domyslna
 
 
 def zapisz_json(sciezka, dane):
@@ -42,76 +39,115 @@ def zapisz_json(sciezka, dane):
 def przypisz_przedzial(lvl):
     if lvl <= 50:
         return "1-50"
-    elif lvl <= 100:
+    if lvl <= 100:
         return "51-100"
-    elif lvl <= 150:
+    if lvl <= 150:
         return "101-150"
-    elif lvl <= 200:
+    if lvl <= 200:
         return "151-200"
-    elif lvl <= 250:
+    if lvl <= 250:
         return "201-250"
-    elif lvl <= 299:
+    if lvl <= 299:
         return "251-299"
     return "300+"
 
 
-def pobierz_dane_swiata(swiat):
-    online = pobierz_surowy_online(swiat, proby=3)
-    if online is None:
-        return swiat, None, None
-
-    statystyki_przedzialow = {
-        prz: {"suma": 0, **{k: 0 for k in KLUCZE_PROFESJI}}
+def agreguj_przedzialy(online):
+    wynik = {
+        prz: {"suma": 0, **{k: 0 for k in PROFESJE}}
         for prz in PRZEDZIALY_KLUCZE
     }
-
     for g in online:
         lvl = wyciagnij_lvl(g)
-        if lvl is not None and lvl >= 1:
-            prz = przypisz_przedzial(lvl)
-            statystyki_przedzialow[prz]["suma"] += 1
+        if lvl is None:
+            continue
+        prz = przypisz_przedzial(lvl)
+        wynik[prz]["suma"] += 1
+        prof = g.get("p", "")
+        if prof in PROFESJE:
+            wynik[prz][prof] += 1
+    return wynik
 
-            prof = g.get("p")
-            if prof in KLUCZE_PROFESJI:
-                statystyki_przedzialow[prz][prof] += 1
 
-    return swiat, len(online), statystyki_przedzialow
+def pobierz_dane_swiata(swiat):
+    online = pobierz_surowy_online(swiat)
+    if online is None or not isinstance(online, list):
+        return swiat, None, None
+    return swiat, len(online), agreguj_przedzialy(online)
+
+
+def _zapisz_grupe_do_historii(lista_swiatow, wyniki_mapa, znacznik_czasu, czy_weekend, plik_pop, plik_prz):
+    if not lista_swiatow:
+        return
+
+    wpis_populacji = {
+        "data": znacznik_czasu,
+        "czy_weekend": czy_weekend,
+        "swiaty": {},
+    }
+    wpis_przedzialow = {
+        "data": znacznik_czasu,
+        "czy_weekend": czy_weekend,
+        "swiaty": {},
+    }
+
+    for swiat in lista_swiatow:
+        liczba, przedzialy = wyniki_mapa.get(swiat, (None, None))
+        wpis_populacji["swiaty"][swiat] = liczba
+        wpis_przedzialow["swiaty"][swiat] = przedzialy
+
+    historia_pop = wczytaj_json(plik_pop, [])
+    historia_pop.append(wpis_populacji)
+    zapisz_json(plik_pop, historia_pop)
+
+    historia_prz = wczytaj_json(plik_prz, [])
+    historia_prz.append(wpis_przedzialow)
+    zapisz_json(plik_prz, historia_prz)
 
 
 def zbierz_migawke():
     teraz = datetime.now(ZoneInfo("Europe/Warsaw"))
-    dzien_idx = teraz.weekday()
+    znacznik_czasu = teraz.strftime("%Y-%m-%d %H:%M")
+    czy_weekend = teraz.weekday() >= 5
 
-    wyniki_populacji = {}
-    wyniki_przedzialow = {}
+    publiczne = list(BAZOWE_SWIATY_INFO.keys())
+    prywatne = wczytaj_prywatne_swiaty()
+    wszystkie = publiczne + prywatne
 
-    with ThreadPoolExecutor(max_workers=5) as executor:
-        for swiat, liczba_online, detale in executor.map(pobierz_dane_swiata, SWIATY):
-            wyniki_populacji[swiat] = liczba_online
-            wyniki_przedzialow[swiat] = detale
+    wyniki_mapa = {}
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        for swiat, liczba, przedzialy in executor.map(pobierz_dane_swiata, wszystkie):
+            wyniki_mapa[swiat] = (liczba, przedzialy)
 
-    wspolne_metadane = {
-        "data": teraz.strftime("%Y-%m-%d"),
-        "godzina": teraz.strftime("%H:%M"),
-        "dzien_tygodnia": DNI_TYGODNIA[dzien_idx],
-        "czy_weekend": dzien_idx >= 5,
-    }
+    nieudane = [s for s, (liczba, _) in wyniki_mapa.items() if liczba is None]
+    if nieudane:
+        time.sleep(1.5)
+        for swiat in nieudane:
+            _, liczba, przedzialy = pobierz_dane_swiata(swiat)
+            wyniki_mapa[swiat] = (liczba, przedzialy)
 
-    # Ogolny
-    wpis_populacji = {**wspolne_metadane, "swiaty": wyniki_populacji}
-    historia_pop = wczytaj_json(PLIK_HISTORII, [])
-    historia_pop.append(wpis_populacji)
-    zapisz_json(PLIK_HISTORII, historia_pop)
+    _zapisz_grupe_do_historii(
+        publiczne,
+        wyniki_mapa,
+        znacznik_czasu,
+        czy_weekend,
+        PLIK_HISTORII,
+        PLIK_PRZEDZIALOW,
+    )
+    _zapisz_grupe_do_historii(
+        prywatne,
+        wyniki_mapa,
+        znacznik_czasu,
+        czy_weekend,
+        PLIK_HISTORII_PRYWATNE,
+        PLIK_PRZEDZIALOW_PRYWATNE,
+    )
 
-    # Z przedzialami i prof
-    wpis_przedzialow = {**wspolne_metadane, "swiaty": wyniki_przedzialow}
-    historia_prz = wczytaj_json(PLIK_PRZEDZIALOW, [])
-    historia_prz.append(wpis_przedzialow)
-    zapisz_json(PLIK_PRZEDZIALOW, historia_prz)
-
+    ok_pub = sum(1 for s in publiczne if wyniki_mapa.get(s, (None,))[0] is not None)
+    ok_priv = sum(1 for s in prywatne if wyniki_mapa.get(s, (None,))[0] is not None)
     print(
-        f"[{wpis_populacji['data']} {wpis_populacji['godzina']}] "
-        f"Zapisano populację oraz rozkład przedziałów/profesji dla {len(SWIATY)} światów."
+        f"[{znacznik_czasu}] Zapisano migawkę — publiczne: {ok_pub}/{len(publiczne)}, "
+        f"prywatne: {ok_priv}/{len(prywatne)}"
     )
 
 

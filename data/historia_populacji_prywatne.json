@@ -1,0 +1,19 @@
+[
+  {
+    "data": "2026-12-08 17:44",
+    "czy_weekend": false,
+    "swiaty": {
+      "hades": 3,
+      "helios": 19,
+      "inferno": 7,
+      "legion": 11,
+      "mordor": 35,
+      "nexos": 35,
+      "orchidea": 6,
+      "pandora": 296,
+      "syberia": 47,
+      "unia": 91,
+      "valhalla": 20
+    }
+  }
+]

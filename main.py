@@ -9,36 +9,61 @@ from rich.table import Table
 from check_world import menu as menu_przedzialow
 from collector import (
     PLIK_HISTORII,
+    PLIK_HISTORII_PRYWATNE,
     PLIK_PRZEDZIALOW,
+    PLIK_PRZEDZIALOW_PRYWATNE,
     pobierz_dane_swiata,
     wczytaj_json,
     zbierz_migawke,
 )
 from config import (
+    BAZOWE_SWIATY_INFO,
     ETYKIETY_TYPOW,
+    KANDYDACI_PRYWATNE,
     PROFESJE,
     PRZEDZIALY_KLUCZE,
-    SWIATY,
     SWIATY_INFO,
     formatuj_swiat_rich,
+    odswiez_liste_swiatow,
+    skanuj_i_zapisz_prywatne_swiaty,
+    testuj_api_swiata,
+    wczytaj_prywatne_swiaty,
+    wybierz_zakres_swiatow,
+    zapisz_prywatne_swiaty,
 )
 
 console = Console()
 
 
 def pokaz_status_na_zywo():
-    start = time.time()
-    wyniki = []
+    lista_swiatow, etykieta_zakresu = wybierz_zakres_swiatow(console)
+    if not lista_swiatow:
+        console.print("[yellow]Brak światów do sprawdzenia w wybranym zakresie.[/yellow]")
+        return
 
-    with console.status("[bold cyan]Pobieranie statusu wszystkich światów...[/bold cyan]"):
-        with ThreadPoolExecutor(max_workers=5) as executor:
-            for swiat, online, _ in executor.map(pobierz_dane_swiata, SWIATY):
-                wyniki.append((swiat, online))
+    start = time.time()
+    wyniki_mapa = {}
+
+    with console.status(f"[bold cyan]Pobieranie statusu ({etykieta_zakresu}: {len(lista_swiatow)} światów)...[/bold cyan]"):
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            for swiat, online, _ in executor.map(pobierz_dane_swiata, lista_swiatow):
+                wyniki_mapa[swiat] = online
+
+        nieudane = [s for s, online in wyniki_mapa.items() if online is None]
+        if nieudane:
+            time.sleep(1.5)
+            for swiat in nieudane:
+                _, online, _ = pobierz_dane_swiata(swiat)
+                wyniki_mapa[swiat] = online
 
     czas = round(time.time() - start, 2)
+    wyniki = list(wyniki_mapa.items())
     wyniki.sort(key=lambda x: (x[1] is None, -(x[1] or 0)))
 
-    tabela = Table(title=f"Status światów Margonem na żywo ({czas}s)", header_style="bold white")
+    tabela = Table(
+        title=f"Status światów Margonem — {etykieta_zakresu} ({czas}s)",
+        header_style="bold white",
+    )
     tabela.add_column("#", justify="right", style="dim")
     tabela.add_column("Świat")
     tabela.add_column("Typ")
@@ -64,17 +89,28 @@ def pokaz_status_na_zywo():
 
 
 def pokaz_historie_populacji():
-    historia = wczytaj_json(PLIK_HISTORII, [])
-    if not historia:
-        console.print("[yellow]Brak zapisanych danych w historia_populacji.json.[/yellow]")
+    lista_swiatow, etykieta_zakresu = wybierz_zakres_swiatow(console)
+    dozwolone = set(lista_swiatow)
+
+    wpisy = []
+    if etykieta_zakresu in ("Wszystkie", "Publiczne"):
+        wpisy.extend(wczytaj_json(PLIK_HISTORII, []))
+    if etykieta_zakresu in ("Wszystkie", "Prywatne"):
+        wpisy.extend(wczytaj_json(PLIK_HISTORII_PRYWATNE, []))
+
+    if not wpisy:
+        console.print(f"[yellow]Brak zapisanych danych historycznych dla zakresu: {etykieta_zakresu}.[/yellow]")
         return
 
     sumy = defaultdict(int)
     liczniki = defaultdict(int)
+    daty = []
 
-    for wpis in historia:
+    for wpis in wpisy:
+        if "data" in wpis:
+            daty.append(wpis["data"])
         for swiat, liczba in wpis.get("swiaty", {}).items():
-            if isinstance(liczba, int):
+            if swiat in dozwolone and isinstance(liczba, int):
                 sumy[swiat] += liczba
                 liczniki[swiat] += 1
 
@@ -85,34 +121,66 @@ def pokaz_historie_populacji():
     ]
     srednie.sort(key=lambda x: x[1], reverse=True)
 
-    pierwszy = historia[0]
-    ostatni = historia[-1]
+    if not srednie:
+        console.print(f"[yellow]Brak poprawnych próbek dla zakresu: {etykieta_zakresu}.[/yellow]")
+        return
+
+    daty.sort()
+    zakres_dat = f"{daty[0]} -> {daty[-1]}" if daty else "-"
     tabela = Table(
-        title=f"Średnia populacja ({len(historia)} pomiarów: {pierwszy['data']} -> {ostatni['data']})"
+        title=f"Średnia populacja — {etykieta_zakresu} ({zakres_dat})",
+        header_style="bold white",
     )
+    tabela.add_column("#", justify="right", style="dim")
     tabela.add_column("Świat")
+    tabela.add_column("Typ")
     tabela.add_column("Śr. online", justify="right", style="bold")
     tabela.add_column("Liczba próbek", justify="right", style="dim")
 
-    for swiat, sr, probki in srednie:
-        tabela.add_row(formatuj_swiat_rich(swiat), str(sr), str(probki))
+    for idx, (swiat, sr, probki) in enumerate(srednie, start=1):
+        typ_kod = SWIATY_INFO.get(swiat, {}).get("typ", "prywatny")
+        typ_opis = ETYKIETY_TYPOW.get(typ_kod, typ_kod)
+        tabela.add_row(str(idx), formatuj_swiat_rich(swiat), typ_opis, str(sr), str(probki))
 
     console.print(tabela)
 
 
 def pokaz_historie_przedzialow():
-    historia = wczytaj_json(PLIK_PRZEDZIALOW, [])
-    if not historia:
-        console.print("[yellow]Brak danych w historia_przedzialow.json. Uruchom najpierw zbieranie migawki.[/yellow]")
+    lista_swiatow, etykieta_zakresu = wybierz_zakres_swiatow(console)
+    if not lista_swiatow:
+        console.print("[yellow]Brak światów w wybranym zakresie.[/yellow]")
         return
 
-    wybor = Prompt.ask(
-        "Podaj nazwę świata do analizy historycznej przedziałów (np. classic)",
-        default="classic",
+    console.print(f"\n[bold cyan]=== DOSTĘPNE ŚWIATY ({etykieta_zakresu.upper()}) ===[/bold cyan]")
+    for i, swiat in enumerate(lista_swiatow, start=1):
+        console.print(f"{i:2}. {formatuj_swiat_rich(swiat):<22}", end="  ")
+        if i % 3 == 0:
+            console.print()
+    console.print()
+
+    domyslny = "classic" if "classic" in lista_swiatow else lista_swiatow[0]
+    wybor_raw = Prompt.ask(
+        "\nPodaj numer lub nazwę świata do analizy historycznej przedziałów",
+        default=domyslny,
     ).strip().lower()
 
-    if wybor not in SWIATY:
-        console.print(f"[red]Nieznany świat: {wybor}[/red]")
+    if wybor_raw.isdigit() and 1 <= int(wybor_raw) <= len(lista_swiatow):
+        wybor = lista_swiatow[int(wybor_raw) - 1]
+    else:
+        wybor = wybor_raw
+
+    if wybor not in lista_swiatow:
+        console.print(f"[red]Nieznany świat w wybranym zakresie: {wybor}[/red]")
+        return
+
+    sciezka_pliku = (
+        PLIK_PRZEDZIALOW if wybor in BAZOWE_SWIATY_INFO else PLIK_PRZEDZIALOW_PRYWATNE
+    )
+    historia = wczytaj_json(sciezka_pliku, [])
+    if not historia:
+        console.print(
+            f"[yellow]Brak danych historycznych w {sciezka_pliku}. Uruchom opcję 5, aby zapisać pierwszą migawkę.[/yellow]"
+        )
         return
 
     sumy_prz = {p: 0 for p in PRZEDZIALY_KLUCZE}
@@ -131,7 +199,7 @@ def pokaz_historie_przedzialow():
                 sumy_prof[prz][k] += blok.get(k, 0)
 
     if probki == 0:
-        console.print(f"[yellow]Brak poprawnych próbek dla świata {wybor}.[/yellow]")
+        console.print(f"[yellow]Brak poprawnych próbek dla świata {wybor.capitalize()}.[/yellow]")
         return
 
     tabela = Table(
@@ -154,22 +222,129 @@ def pokaz_historie_przedzialow():
     console.print(tabela)
 
 
+def menu_swiaty_prywatne():
+    while True:
+        prywatne = wczytaj_prywatne_swiaty()
+        console.print("\n[bold cyan]=== ŚWIATY PRYWATNE ===[/bold cyan]")
+        if prywatne:
+            for idx, nazwa in enumerate(prywatne, start=1):
+                console.print(f"  {idx:2}. [bold cyan]{nazwa.capitalize()}[/bold cyan]")
+        else:
+            console.print("  [dim]Brak zapisanych światów prywatnych.[/dim]")
+
+        console.print("\n[bold]1.[/bold] Dodaj świat prywatny (z testem dostępności API)")
+        console.print("[bold]2.[/bold] Usuń świat prywatny (z lokalnej listy)")
+        console.print("[bold]3.[/bold] Przetestuj połączenie API dla zapisanych światów")
+        console.print(f"[bold]4.[/bold] Przeskanuj i zaimportuj dostępne światy ({len(KANDYDACI_PRYWATNE)} kandydatów)")
+        console.print("[bold]0.[/bold] Powrót do menu głównego")
+
+        wybor = Prompt.ask("Wybierz akcję", choices=["0", "1", "2", "3", "4"], default="1")
+
+        if wybor == "0":
+            break
+        elif wybor == "1":
+            nazwa = Prompt.ask("Podaj nazwę świata prywatnego (np. unia, mordor, syberia)").strip().lower()
+            if not nazwa:
+                continue
+            if nazwa in BAZOWE_SWIATY_INFO:
+                console.print(f"[yellow]Świat {nazwa.capitalize()} znajduje się już na głównej liście światów.[/yellow]")
+                continue
+            if nazwa in prywatne:
+                console.print(f"[yellow]Świat {nazwa.capitalize()} jest już na liście prywatnej.[/yellow]")
+                continue
+
+            with console.status(f"[bold cyan]Testowanie publicznego API dla {nazwa.capitalize()}...[/bold cyan]"):
+                ok, komunikat = testuj_api_swiata(nazwa)
+
+            if ok:
+                prywatne.append(nazwa)
+                zapisz_prywatne_swiaty(prywatne)
+                odswiez_liste_swiatow()
+                console.print(f"[bold green]Dodano świat {nazwa.capitalize()}![/bold green] ({komunikat})")
+            else:
+                console.print(f"[bold red]Nie można dodać świata {nazwa.capitalize()}:[/bold red] {komunikat}")
+                wymus = Prompt.ask("Zapisać mimo błędu API?", choices=["t", "n"], default="n")
+                if wymus == "t":
+                    prywatne.append(nazwa)
+                    zapisz_prywatne_swiaty(prywatne)
+                    odswiez_liste_swiatow()
+                    console.print(f"[yellow]Zapisano {nazwa.capitalize()} warunkowo.[/yellow]")
+
+        elif wybor == "2":
+            if not prywatne:
+                console.print("[yellow]Lista światów prywatnych jest pusta.[/yellow]")
+                continue
+            cel = Prompt.ask("Podaj numer lub nazwę świata do usunięcia").strip().lower()
+            do_usuniecia = None
+            if cel.isdigit() and 1 <= int(cel) <= len(prywatne):
+                do_usuniecia = prywatne[int(cel) - 1]
+            elif cel in prywatne:
+                do_usuniecia = cel
+
+            if do_usuniecia:
+                prywatne.remove(do_usuniecia)
+                zapisz_prywatne_swiaty(prywatne)
+                odswiez_liste_swiatow()
+                console.print(f"[green]Usunięto świat {do_usuniecia.capitalize()} z lokalnej listy.[/green]")
+            else:
+                console.print("[red]Nie znaleziono takiego świata na liście prywatnej.[/red]")
+
+        elif wybor == "3":
+            if not prywatne:
+                console.print("[yellow]Brak światów do przetestowania.[/yellow]")
+                continue
+            tabela = Table(title="Test API światów prywatnych")
+            tabela.add_column("Świat", style="bold cyan")
+            tabela.add_column("Status API")
+            with console.status("[bold cyan]Sprawdzanie endpointów...[/bold cyan]"):
+                for nazwa in prywatne:
+                    ok, komunikat = testuj_api_swiata(nazwa)
+                    kolor = "green" if ok else "red"
+                    tabela.add_row(nazwa.capitalize(), f"[{kolor}]{komunikat}[/{kolor}]")
+            console.print(tabela)
+
+        elif wybor == "4":
+            with console.status(f"[bold cyan]Skanowanie {len(KANDYDACI_PRYWATNE)} światów prywatnych...[/bold cyan]"):
+                znalezione, nowe = skanuj_i_zapisz_prywatne_swiaty()
+
+            if not znalezione:
+                console.print("[yellow]Nie znaleziono żadnych światów z aktywnym publicznym API.[/yellow]")
+                continue
+
+            tabela = Table(title=f"Wykryte światy prywatne z aktywnym API ({len(znalezione)})")
+            tabela.add_column("Świat", style="bold cyan")
+            tabela.add_column("Online", justify="right", style="bold")
+            tabela.add_column("Status zapisu")
+
+            nowe_zbior = set(nowe)
+            for nazwa, online in znalezione:
+                status = "[green]Dodano (nowy)[/green]" if nazwa in nowe_zbior else "[dim]Już zapisany[/dim]"
+                tabela.add_row(nazwa.capitalize(), str(online), status)
+
+            console.print(tabela)
+            console.print(f"[bold green]Zaktualizowano plik data/swiaty_prywatne.json[/bold green] (nowe światy: {len(nowe)}).")
+
+
 def menu_glowne():
     while True:
+        liczba_priv = len(wczytaj_prywatne_swiaty())
+        etykieta_priv = f" [dim](aktywne: {liczba_priv})[/dim]" if liczba_priv else ""
+
         console.print(
             Panel.fit(
-                "[bold]1.[/bold] Status na żywo (wszystkie światy)\n"
+                "[bold]1.[/bold] Status na żywo (wszystkie / publiczne / prywatne)\n"
                 "[bold]2.[/bold] Sprawdź przedział poziomowy i profesje (na żywo)\n"
                 "[bold]3.[/bold] Historia populacji (średnie ze wszystkich pomiarów)\n"
                 "[bold]4.[/bold] Historia przedziałów poziomowych i profesji (z JSON)\n"
-                "[bold]5.[/bold] Zapisz ręcznie aktualną migawkę do obu plików JSON\n"
+                "[bold]5.[/bold] Zapisz ręcznie aktualną migawkę do plików JSON\n"
+                f"[bold]6.[/bold] Zarządzaj światami prywatnymi{etykieta_priv}\n"
                 "[bold]0.[/bold] Wyjście",
                 title="[bold cyan]MargoWorlds CLI[/bold cyan]",
                 border_style="cyan",
             )
         )
 
-        wybor = Prompt.ask("Wybierz opcję", choices=["0", "1", "2", "3", "4", "5"], default="1")
+        wybor = Prompt.ask("Wybierz opcję", choices=["0", "1", "2", "3", "4", "5", "6"], default="1")
 
         if wybor == "0":
             console.print("[dim]Zamykanie MargoWorlds...[/dim]")
@@ -183,9 +358,11 @@ def menu_glowne():
         elif wybor == "4":
             pokaz_historie_przedzialow()
         elif wybor == "5":
-            with console.status("[bold cyan]Zbieranie migawki...[/bold cyan]"):
+            with console.status("[bold cyan]Zbieranie migawki (publiczne + prywatne)...[/bold cyan]"):
                 zbierz_migawke()
-            console.print("[green]Zapisano migawkę do obu plików JSON![/green]")
+            console.print("[green]Zapisano migawkę do plików JSON![/green]")
+        elif wybor == "6":
+            menu_swiaty_prywatne()
 
 
 if __name__ == "__main__":
