@@ -71,34 +71,17 @@
     "data": "2026-12-08 21:05",
     "czy_weekend": false,
     "swiaty": {
-      "hades": 2,
-      "helios": 60,
+      "hades": 3,
+      "helios": 64,
       "inferno": 3,
-      "legion": 36,
-      "mordor": 48,
-      "nexos": 55,
+      "legion": 27,
+      "mordor": 50,
+      "nexos": 63,
       "orchidea": 10,
       "pandora": 363,
       "syberia": 49,
       "unia": 114,
       "valhalla": 37
-    }
-  },
-  {
-    "data": "2026-12-08 21:33",
-    "czy_weekend": false,
-    "swiaty": {
-      "hades": 1,
-      "helios": 27,
-      "inferno": 5,
-      "legion": 9,
-      "mordor": 33,
-      "nexos": 50,
-      "orchidea": 11,
-      "pandora": 303,
-      "syberia": 47,
-      "unia": 89,
-      "valhalla": 14
     }
   }
 ]

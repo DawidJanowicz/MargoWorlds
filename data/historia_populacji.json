@@ -445,39 +445,12 @@
       "luvia": 1154,
       "majuna": 215,
       "nomada": 174,
-      "perkun": 192,
+      "perkun": 195,
       "tarhuna": 284,
       "telawel": 157,
-      "tempest": 89,
-      "zemyna": 183,
-      "zorza": 182
-    }
-  },
-  {
-    "data": "2026-12-08 21:33",
-    "czy_weekend": false,
-    "swiaty": {
-      "aether": 121,
-      "aldous": 76,
-      "berufs": 90,
-      "brutal": 31,
-      "classic": 164,
-      "fobos": 63,
-      "gefion": 79,
-      "gordion": 217,
-      "hutena": 126,
-      "jaruna": 126,
-      "katahha": 187,
-      "lelwani": 130,
-      "luvia": 969,
-      "majuna": 181,
-      "nomada": 120,
-      "perkun": 108,
-      "tarhuna": 161,
-      "telawel": 131,
-      "tempest": 102,
-      "zemyna": 112,
-      "zorza": 157
+      "tempest": 91,
+      "zemyna": 187,
+      "zorza": 198
     }
   }
 ]

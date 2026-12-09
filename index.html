@@ -3,25 +3,30 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MargoWorlds — Monitor Populacji</title>
+  <title>MargoWorlds — Kronika Populacji Światów</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230f172a'/%3E%3Crect x='2' y='2' width='60' height='60' rx='10' fill='none' stroke='%23334155' stroke-width='3'/%3E%3Ctext x='32' y='45' text-anchor='middle' font-family='sans-serif' font-weight='700' font-size='38' fill='%2338bdf8'%3EM%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <div>
+  <header class="masthead">
+    <div class="container masthead-inner">
+      <div class="brand-block">
         <h1>MargoWorlds</h1>
-        <p class="subtitle">Zaludnienie serwerów, przedziały poziomowe i podgląd postaci Margonem</p>
+        <span class="masthead-divider" aria-hidden="true"></span>
+        <p class="subtitle">Archiwum zaludnienia, aktywność dobowa i podgląd postaci Margonem</p>
       </div>
       <div class="controls">
-        <div class="segmented" id="scopeSwitch">
+        <div class="segmented" id="scopeSwitch" role="group" aria-label="Zakres serwerów">
           <button type="button" data-scope="all" class="active">Wszystkie</button>
           <button type="button" data-scope="public">Publiczne</button>
           <button type="button" data-scope="private">Prywatne</button>
         </div>
-        <select id="worldSelect" aria-label="Wybierz świat">
-          <option value="__ALL__">Wszystkie światy (suma)</option>
+        <select id="worldSelect" aria-label="Wybierz świat dla wykresów">
+          <option value="__ALL__">Wykresy: Wszystkie światy (suma)</option>
         </select>
       </div>
     </div>
@@ -30,75 +35,120 @@
   <main class="container">
     <div id="statusBanner" class="banner hidden"></div>
 
-    <section class="kpi-grid">
-      <div class="card kpi">
-        <span class="kpi-label">Ostatni pomiar</span>
-        <strong class="kpi-value" id="kpiLastDate">-</strong>
+    <section class="metrics-strip" aria-label="Podsumowanie pomiarów">
+      <div class="metric-cell">
+        <span class="metric-label">Ostatni pomiar</span>
+        <strong class="metric-value mono" id="kpiLastDate">-</strong>
       </div>
-      <div class="card kpi">
-        <span class="kpi-label">Online (ostatni pomiar)</span>
-        <strong class="kpi-value" id="kpiLastOnline">-</strong>
+      <div class="metric-cell">
+        <span class="metric-label">Online (ostatni pomiar)</span>
+        <strong class="metric-value mono" id="kpiLastOnline">-</strong>
       </div>
-      <div class="card kpi">
-        <span class="kpi-label">Najludniejszy świat</span>
-        <strong class="kpi-value" id="kpiTopWorld">-</strong>
+      <div class="metric-cell">
+        <span class="metric-label">Najludniejszy świat</span>
+        <strong class="metric-value" id="kpiTopWorld">-</strong>
       </div>
-      <div class="card kpi">
-        <span class="kpi-label">Zebrane próbki</span>
-        <strong class="kpi-value" id="kpiSamples">-</strong>
-      </div>
-    </section>
-
-    <section class="charts-grid">
-      <div class="card chart-card">
-        <div class="card-header">
-          <h2>Populacja w czasie</h2>
-          <span class="badge" id="trendBadge">Suma zakresu</span>
-        </div>
-        <div class="chart-wrap">
-          <canvas id="trendChart"></canvas>
-        </div>
-      </div>
-
-      <div class="card chart-card">
-        <div class="card-header">
-          <h2>Ranking światów (średnia online)</h2>
-          <span class="badge" id="rankingBadge">Wszystkie</span>
-        </div>
-        <div class="chart-wrap">
-          <canvas id="rankingChart"></canvas>
-        </div>
+      <div class="metric-cell">
+        <span class="metric-label">Zebrane próbki</span>
+        <strong class="metric-value mono" id="kpiSamples">-</strong>
       </div>
     </section>
 
-    <section class="card table-card">
-      <div class="card-header">
+    <section class="workspace-grid">
+      <article class="panel ranking-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Ranking światów</h2>
+          </div>
+          <div class="ranking-actions">
+            <button type="button" id="clearChartWorldBtn" class="btn-ghost hidden">Wyczyść wybór</button>
+            <select id="rankingSort" aria-label="Sortuj ranking światów">
+              <option value="avg_desc">Sortuj: Średnia malejąco</option>
+              <option value="avg_asc">Sortuj: Średnia rosnąco</option>
+              <option value="name_asc">Sortuj: Nazwa A–Z</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="rankingList" class="ranking-list" role="list"></div>
+
+        <div class="ranking-footer">
+          <button type="button" id="toggleRankingBtn" class="btn-outline hidden">Pokaż wszystkie światy</button>
+          <div class="ranking-legend" aria-label="Legenda typów światów">
+            <span class="legend-item"><i class="swatch world-normal"></i>Zwykły publiczny</span>
+            <span class="legend-item"><i class="swatch world-nonpvp"></i>Bez PvP</span>
+            <span class="legend-item"><i class="swatch world-pvp"></i>Pełne PvP</span>
+            <span class="legend-item"><i class="swatch world-rp"></i>Świat RP</span>
+            <span class="legend-item"><i class="swatch world-private"></i>Prywatny</span>
+            <span class="legend-note"><strong>* Luvia</strong> — najnowszy świat publiczny</span>
+          </div>
+        </div>
+      </article>
+
+      <div class="charts-column">
+        <article class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Populacja w czasie</h2>
+              <p class="panel-hint">Przebieg historyczny liczby zalogowanych postaci.</p>
+            </div>
+            <span class="tag" id="trendBadge">Suma zakresu</span>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="trendChart"></canvas>
+          </div>
+        </article>
+
+        <article class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Rozkład aktywności według godzin i weekendów</h2>
+              <p class="panel-hint">Średnie obłożenie w dni robocze oraz weekendy w cyklu dobowym.</p>
+            </div>
+            <div class="tag-group">
+              <span class="tag" id="peakHourBadge">Szczyt: -</span>
+              <span class="tag" id="quietHourBadge">Najciszej: -</span>
+            </div>
+          </div>
+          <div class="chart-wrap chart-wrap-compact">
+            <canvas id="activityChart"></canvas>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="panel table-panel">
+      <div class="panel-header">
         <div>
           <h2>Przedziały poziomowe, profesje i gracze online</h2>
-          <p class="section-hint">Najedź na znacznik <strong>Moby</strong> przy przedziale, aby sprawdzić Elity II, Herosów, Kolosów i Tytanów.</p>
         </div>
         <div class="table-controls">
-          <button type="button" id="expandAllBracketsBtn" class="btn-secondary hidden">Rozwiń wszystkie</button>
-          <button type="button" id="refreshLiveBtn" class="btn-secondary hidden">Odśwież online</button>
-          <select id="bracketsWorldSelect" aria-label="Wybierz świat dla tabeli przedziałów">
-            <option value="__ALL__">Wybierz konkretny świat...</option>
-          </select>
+          <button type="button" id="syncBracketsWorldBtn" class="btn-ghost hidden">Użyj świata z wykresów</button>
+          <button type="button" id="expandAllBracketsBtn" class="btn-outline hidden">Rozwiń wszystkie</button>
+          <button type="button" id="refreshLiveBtn" class="btn-outline hidden">Odśwież online</button>
+          <div class="brackets-picker">
+            <label for="bracketsWorldSelect" class="picker-label">Świat tabeli:</label>
+            <select id="bracketsWorldSelect" aria-label="Wybierz osobny świat dla przedziałów poziomowych">
+              <option value="__ALL__">Wybierz świat...</option>
+            </select>
+          </div>
         </div>
       </div>
+
       <div class="table-responsive">
         <table>
           <thead>
             <tr>
               <th>Przedział</th>
-              <th>Śr. graczy (historia)</th>
-              <th>Dominująca profesja (historia)</th>
+              <th class="col-hist-avg">Śr. graczy (historia)</th>
+              <th class="col-hist-prof">Dominująca profesja (historia)</th>
               <th>Online teraz</th>
               <th>Gracze w przedziale (na żywo)</th>
             </tr>
           </thead>
           <tbody id="bracketsBody">
             <tr>
-              <td colspan="5" class="empty-cell">Wybierz konkretny świat z listy po prawej lub u góry, aby zobaczyć przedziały i graczy online.</td>
+              <td colspan="5" class="empty-cell">Wybierz świat w przycisku „Świat tabeli” po prawej stronie, aby wczytać przedziały i listę graczy na żywo.</td>
             </tr>
           </tbody>
         </table>

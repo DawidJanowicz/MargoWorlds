@@ -29,6 +29,9 @@ jobs:
 
       - name: Uruchomienie skryptu zbierającego
         run: python collector.py
+        
+      - name: Kompresja starszych wpisów
+        run: python compact_data.py
 
       - name: Zapisanie danych do repozytorium
         run: |

@@ -1,81 +1,135 @@
-# MargoWorlds - Monitor i analizator zaludnienia światów Margonem
+# AI_CONTEXT.md — Specyfikacja projektu i danych MargoWorlds (dla AI / LLM)
 
-Narzędzie napisane w Pythonie do sprawdzania aktywności graczy na serwerach gry Margonem. Program łączy automatyczne zbieranie danych w tle przez GitHub Actions z lokalnym panelem konsolowym (CLI), w którym można sprawdzać stan serwerów, przedziały poziomowe, rozkład profesji, listę postaci online oraz dopasowanych przeciwników na żywo.
+Ten dokument zawiera kompletny kontekst techniczny, strukturę plików, schematy JSON, reguły przetwarzania danych oraz klasyfikację serwerów dla projektu **MargoWorlds** (monitor populacji gry MMORPG **Margonem**). Załącz ten plik wraz ze zbiorami z katalogu `data/`, aby przeprowadzić rzetelną analizę danych lub rozbudować projekt.
 
-## Główne funkcje
+---
 
-- **Podgląd na żywo z filtrowaniem zakresu:** Jednoczesne sprawdzanie liczby zalogowanych graczy dla wszystkich serwerów naraz albo z podziałem na **Wszystkie / Publiczne (21) / Prywatne (11 domyślnych + własne)**.
-- **Analiza przedziałów poziomowych, profesji i przeciwników:** Po podaniu zakresu poziomów (np. `80-93`) program zlicza postacie online w tym przedziale wraz z podziałem na profesje dla jednego świata lub porównuje wszystkie serwery z wybranego zakresu. Dodatkowo wyświetla dopasowane z lokalnej bazy kategorie przeciwników (**Elity II**, **Herosi**, **Kolosi**, **Tytani**) oraz pozwala wyświetlić pełną listę postaci online w przedziale (nick, poziom, profesja).
-- **Lokalna baza przeciwników (`update_moby.py`):** Wbudowana opcja w menu głównym (opcja **7**) pobiera i parsuje posty Ekipy Garmory z oficjalnych wątków na forum Margonem, zapisując aktualne listy Elit II, Herosów, Kolosów i Tytanów do `data/moby.json`.
-- **Obsługa światów prywatnych:** Wbudowane menu pozwala dopisywać własne światy prywatne (z automatycznym testem dostępności API) oraz skanować listę znanych serwerów prywatnych.
-- **Automatyczne zbieranie historii:** Harmonogram GitHub Actions co 2 godziny zapisuje stan zaludnienia oraz rozkład przedziałów i profesji w czasie polskim (`Europe/Warsaw`), osobno dla światów publicznych i prywatnych.
-- **Stabilne pobieranie danych:** Wspólna sesja HTTP (`requests.Session`), ograniczenie jednoczesnych zapytań oraz automatyczne ponawianie prób chronią statystyki przed losowymi błędami połączenia i zapisują `null` zamiast `0`, gdy API danego świata nie odpowiada.
-- **Gotowość pod analizę danych (`AI_CONTEXT.md`):** Repozytorium zawiera plik z opisem struktury JSON oraz podziałem światów, który ułatwia wrzucenie zebranych danych do zewnętrznego narzędzia analitycznego lub modelu językowego.
+## 1. Architektura i przepływ danych
 
-## Struktura projektu
+- **Źródło danych:** Oficjalne, publiczne pliki JSON udostępniane przez API gry pod adresem `https://staticinfo.margonem.pl/online/{nazwa_swiata}.json`.
+- **Harmonogram zbierania:** GitHub Actions (`.github/workflows/scrape.yml`) uruchamia `collector.py` co 2 godziny w 17. minucie godziny (`cron: '17 */2 * * *'`), zapisując znaczniki czasu w strefie polskiej (`Europe/Warsaw`).
+- **Retencja i kompresja archiwum (`compact_data.py`):**
+  - Pomiary z **ostatnich 30 dni** zachowują pełną szczegółowość (próbki co 2 godziny).
+  - Pomiary **starsze niż 30 dni** są automatycznie agregowane do **1 uśrednionego rekordu na dobę** (znacznik `YYYY-MM-DD 12:00`, wartości zaokrąglone do 1 miejsca po przecinku).
+- **Warstwa prezentacji i narzędzia:**
+  - **Dashboard WWW (GitHub Pages):** `index.html`, `style.css`, `app.js` (wykresy Chart.js + podgląd graczy na żywo).
+  - **Panel CLI (Python):** `main.py`, `check_world.py`, `config.py`, `update_moby.py`.
+
+---
+
+## 2. Struktura plików projektu
 
 ```text
 MargoWorlds/
-├── .github/
-│   └── workflows/
-│       └── scrape.yml                        # Automatyczne zbieranie danych co 2h przez GitHub Actions
+├── .github/workflows/scrape.yml            # Harmonogram GitHub Actions (co 2h)
 ├── data/
-│   ├── historia_populacji.json               # Historia zaludnienia 21 światów publicznych
-│   ├── historia_przedzialow.json             # Historia przedziałów i profesji (światy publiczne)
-│   ├── historia_populacji_prywatne.json      # Historia zaludnienia światów prywatnych
-│   ├── historia_przedzialow_prywatne.json    # Historia przedziałów i profesji (światy prywatne)
-│   ├── moby.json                             # Lokalna baza Elit II, Herosów, Kolosów i Tytanów z forum
-│   └── swiaty_prywatne.json                  # Lokalna lista własnych światów prywatnych (w .gitignore)
-├── .gitignore                                # Wykluczenie venv oraz lokalnych ustawień prywatnych
-├── AI_CONTEXT.md                             # Opis schematów JSON i kontekst techniczny projektu
-├── check_world.py                            # Analiza przedziałów, profesji, listy graczy i mobów z data/moby.json
-├── collector.py                              # Skrypt zapisujący migawki danych do plików w folderze data/
-├── config.py                                 # Lista światów, obsługa sesji HTTP i skaner światów prywatnych
-├── main.py                                   # Główny panel konsolowy (CLI) oparty na bibliotece rich
-├── requirements.txt                          # Wymagane biblioteki (requests, rich, tzdata, beautifulsoup4)
-└── update_moby.py                            # Scraper oficjalnych wątków Ekipy Garmory aktualizujący data/moby.json
+│   ├── historia_populacji.json             # Historia populacji 21 światów publicznych
+│   ├── historia_populacji_prywatne.json    # Historia populacji światów prywatnych
+│   ├── historia_przedzialow.json           # Historia przedziałów i profesji (publiczne)
+│   ├── historia_przedzialow_prywatne.json  # Historia przedziałów i profesji (prywatne)
+│   └── moby.json                           # Baza Elit II, Herosów, Kolosów i Tytanów
+├── AI_CONTEXT.md                           # Ten plik (kontekst i schematy dla LLM)
+├── README.md                               # Dokumentacja główna projektu
+├── app.js                                  # Logika dashboardu WWW i wykresów
+├── check_world.py                          # Analiza przedziałów, profesji i mobów w CLI
+├── collector.py                            # Skrypt zapisujący migawki danych do data/
+├── compact_data.py                         # Agregacja wpisów starszych niż 30 dni
+├── config.py                               # Lista światów, sesja HTTP, obsługa prywatnych
+├── index.html                              # Struktura strony dashboardu WWW
+├── main.py                                 # Menu główne CLI (rich)
+├── requirements.txt                        # Zależności Pythona
+├── style.css                               # Style dashboardu WWW
+└── update_moby.py                          # Scraper bazy mobów z forum Margonem
 ```
 
-## Instalacja i uruchomienie lokalne
+---
 
-1. **Sklonuj repozytorium:**
-   ```bash
-   git clone [https://github.com/DawidJanowicz/MargoWorlds.git](https://github.com/DawidJanowicz/MargoWorlds.git)
-   cd MargoWorlds
-   ```
+## 3. Schematy plików JSON
 
-2. **Utwórz i aktywuj wirtualne środowisko (`venv`):**
-   ```bash
-   python -m venv venv
-   # Windows:
-   venv\Scripts\activate
-   # Linux / macOS:
-   source venv/bin/activate
-   ```
+### A. `historia_populacji.json` i `historia_populacji_prywatne.json`
 
-3. **Zainstaluj wymagane zależności:**
-   ```bash
-   pip install -r requirements.txt
-   ```
+Lista obiektów chronologicznych reprezentujących kolejne pomiary:
 
-4. **Uruchom panel główny:**
-   ```bash
-   python main.py
-   ```
+```json
+[
+  {
+    "data": "2026-12-08 19:17",
+    "czy_weekend": false,
+    "swiaty": {
+      "aldous": 214,
+      "berufs": 189,
+      "brutal": null
+    }
+  }
+]
+```
 
-## Światy prywatne
+- `data` (`string`): znacznik czasu w formacie `YYYY-MM-DD HH:MM` (`Europe/Warsaw`).
+- `czy_weekend` (`boolean`): `true` dla soboty i niedzieli (lub dnia obejmującego weekend po kompresji), `false` dla dni roboczych (poniedziałek–piątek).
+- `swiaty` (`object`): słownik `nazwa_swiata -> liczba_graczy` (`int`, `float` dla rekordów skompresowanych dobowo lub `null`).
 
-Projekt domyślnie obsługuje **21 oficjalnych światów publicznych** oraz **11 zweryfikowanych światów prywatnych**, których statystyki są publicznie wystawiane przez API gry.
+### B. `historia_przedzialow.json` i `historia_przedzialow_prywatne.json`
 
-Jeśli grasz na innym świecie prywatnym i chcesz dodać go lokalnie u siebie:
-1. Uruchom `python main.py` i wybierz opcję **6 (Zarządzaj światami prywatnymi)**.
-2. Wybierz dodanie nowego świata i wpisz jego nazwę małymi literami. Program sam sprawdzi, czy endpoint `https://staticinfo.margonem.pl/online/nazwa_swiata.json` odpowiada poprawną listą graczy, a następnie zapisze go w lokalnym pliku `data/swiaty_prywatne.json` (ignorowanym przez Gita).
-3. Możesz też użyć wbudowanego skanera w tym samym menu, aby automatycznie przeszukać listę znanych światów prywatnych.
+Lista obiektów chronologicznych z zagnieżdżonym podziałem na światy, przedziały poziomowe oraz profesje:
 
-## Analiza danych z wykorzystaniem AI
+```json
+[
+  {
+    "data": "2026-12-08 19:17",
+    "czy_weekend": false,
+    "swiaty": {
+      "aldous": {
+        "1-29": { "suma": 18, "w": 4, "p": 3, "b": 2, "h": 3, "t": 2, "m": 4 },
+        "30-49": { "suma": 25, "w": 5, "p": 4, "b": 4, "h": 4, "t": 3, "m": 5 }
+      }
+    }
+  }
+]
+```
 
-Jeśli chcesz przeanalizować zgromadzone pliki z folderu `data/` przy użyciu ChatGPT, Claude czy Gemini (np. aby wyznaczyć godziny szczytu, porównać weekendy z dniami roboczymi albo sprawdzić aktywność na konkretnych przedziałach), dołącz do zapytania plik **`AI_CONTEXT.md`**. Zawiera on opis pól JSON, zasady obsługi wartości `null` oraz podział serwerów (PvP, zwykłe, bez PvP i prywatne).
+**Mapowanie kodów profesji:**
+- `w` — Wojownik
+- `p` — Paladyn
+- `b` — Tancerz Ostrzy
+- `h` — Łowca
+- `t` — Tropiciel
+- `m` — Mag
+- `suma` — łączna liczba graczy w przedziale (`w + p + b + h + t + m`).
 
-## Zastrzeżenia prawne i etyczne
+### C. `moby.json`
 
-Narzędzie korzysta wyłącznie z oficjalnych, publicznie dostępnych plików statystyk udostępnianych przez twórców gry Margonem (`staticinfo.margonem.pl`) oraz publicznych wątków informacyjnych na forum gry, stosuje bezpieczne limity zapytań i w żaden sposób nie ingeruje w klienta gry.
+Słownik kategorii przeciwników i ich poziomów:
+
+```json
+{
+  "elita_ii": [{ "nazwa": "Mushita", "poziom": 23 }],
+  "herosi": [{ "nazwa": "Domina Ecclesiae", "poziom": 21 }],
+  "kolosi": [{ "nazwa": "Mamlambo", "poziom": 35 }],
+  "tytani": [{ "nazwa": "Orla/Dziewicza Orlica", "poziom": 51 }]
+}
+```
+
+---
+
+## 4. Krytyczne zasady analizy danych (reguły dla LLM)
+
+1. **Rozróżnienie `null` oraz `0`:**
+   - **`null`** oznacza błąd sieciowy, timeout lub brak odpowiedzi endpointu API dla danego serwera podczas pomiaru (np. przerwa techniczna).
+   - **`0`** oznacza poprawny odczyt API, przy którym na serwerze faktycznie nie było zalogowanych graczy.
+   - **Wymóg obliczeniowy:** Przy wyliczaniu średnich, median, odchyleń standardowych i rankingów dla konkretnego świata **bezwzględnie ignoruj wartości `null`** (nie zamieniaj ich na `0`).
+2. **Łączenie światów publicznych i prywatnych:**
+   - Pliki `*_populacji.json` i `*_populacji_prywatne.json` są generowane w tym samym przebiegu `collector.py` z identycznym kluczem `data`. Aby uzyskać pełny obraz całej gry w danej chwili, łącz słowniki `swiaty` po wartości pola `data`.
+3. **Analiza godzinowa a kompresja dobowo-uśredniona:**
+   - Rekordy starsze niż 30 dni mają sztuczny znacznik godziny `12:00` (wynik działania `compact_data.py`). Przy badaniu rozkładu aktywności w ciągu doby (wyznaczanie godzin szczytu i najniższego ruchu) analizuj wyłącznie próbki niezagregowane lub odfiltruj rekordy starsze niż 30 dni, aby nie zniekształcać statystyk dla godziny `12:00`.
+
+---
+
+## 5. Klasyfikacja serwerów
+
+### Światy publiczne (21)
+- **Zwykłe (częściowe PvP na wybranych mapach):** `aldous`, `berufs`, `brutal`, `classic`, `fobos`, `gefion`, `hutena`, `jaruna`, `katahha`, `lelwani`, `majuna`, `nomada`, `perkun`, `tarhuna`, `telawel`, `tempest`, `zemyna`, `zorza`
+- **Bez PvP (Non-PvP):** `syberia`
+- **Pełne PvP:** `inferno`, `nerthus` *(serwer RP / fabularny z odrębnym regulaminem)*
+
+### Domyślne światy prywatne (11)
+- `aether`, `arkadia`, `avalon`, `cronus`, `dream`, `elysium`, `majorka`, `mordor`, `pandora`, `rivendell`, `unia`

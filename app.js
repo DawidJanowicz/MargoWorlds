@@ -14,6 +14,16 @@ const KATEGORIE_MOBOW = [
   { klucz: "tytani", nazwa: "Tytani", klasa: "mob-cat-tytan" }
 ];
 
+const DOMYSLNE_PRYWATNE = new Set([
+  "aether", "arkadia", "avalon", "cronus", "dream",
+  "elysium", "majorka", "mordor", "pandora", "rivendell", "unia"
+]);
+
+const SWIATY_NONPVP = new Set(["syberia"]);
+const SWIATY_PVP = new Set(["inferno"]);
+const SWIATY_RP = new Set(["nerthus"]);
+
+const RANKING_COLLAPSED_LIMIT = 12;
 const STORAGE_COLLAPSED_KEY = "margoworlds_collapsed_brackets";
 
 function loadCollapsedBrackets() {
@@ -36,11 +46,15 @@ function saveCollapsedBrackets(set) {
 
 const state = {
   scope: "all",
-  selectedWorld: "__ALL__",
+  chartWorld: "__ALL__",
+  bracketsWorld: "__ALL__",
+  rankingSort: "avg_desc",
+  rankingExpanded: false,
   popPublic: [],
   popPrivate: [],
   bracketsPublic: [],
   bracketsPrivate: [],
+  privateWorldSet: new Set(DOMYSLNE_PRYWATNE),
   moby: {},
   collapsedBrackets: loadCollapsedBrackets(),
   livePlayers: null,
@@ -48,7 +62,7 @@ const state = {
   liveLoading: false,
   liveError: null,
   trendChart: null,
-  rankingChart: null
+  activityChart: null
 };
 
 async function fetchJsonSafe(path, fallback) {
@@ -63,6 +77,30 @@ async function fetchJsonSafe(path, fallback) {
 
 function capitalize(str) {
   return str ? str.charAt(0).toUpperCase() + str.slice(1) : "";
+}
+
+function formatWorldName(world) {
+  if (!world) return "";
+  const lower = world.toLowerCase();
+  const base = capitalize(world);
+  return lower === "luvia" ? `${base}*` : base;
+}
+
+function getWorldCategory(world) {
+  const w = world.toLowerCase();
+  if (state.privateWorldSet.has(w)) {
+    return { key: "private", label: "Prywatny", cssClass: "world-private" };
+  }
+  if (SWIATY_PVP.has(w)) {
+    return { key: "pvp", label: "Pełne PvP", cssClass: "world-pvp" };
+  }
+  if (SWIATY_RP.has(w)) {
+    return { key: "rp", label: "Świat RP", cssClass: "world-rp" };
+  }
+  if (SWIATY_NONPVP.has(w)) {
+    return { key: "nonpvp", label: "Bez PvP", cssClass: "world-nonpvp" };
+  }
+  return { key: "normal", label: "Zwykły publiczny", cssClass: "world-normal" };
 }
 
 function escapeHtml(str) {
@@ -82,6 +120,27 @@ function parseBracketRange(key) {
   return [parts[0] || 1, parts[1] || 999];
 }
 
+function extractHour(dateStr) {
+  const match = String(dateStr || "").match(/(\d{2}):\d{2}/);
+  return match ? parseInt(match[1], 10) : null;
+}
+
+function getRowValueForChartWorld(row) {
+  if (state.chartWorld !== "__ALL__") {
+    const v = row.swiaty[state.chartWorld];
+    return typeof v === "number" ? v : null;
+  }
+  let sum = 0;
+  let hasAny = false;
+  for (const v of Object.values(row.swiaty)) {
+    if (typeof v === "number") {
+      sum += v;
+      hasAny = true;
+    }
+  }
+  return hasAny ? sum : null;
+}
+
 function getMergedPopulation() {
   const map = new Map();
 
@@ -90,7 +149,7 @@ function getMergedPopulation() {
     for (const item of entries) {
       if (!item || !item.data) continue;
       if (!map.has(item.data)) {
-        map.set(item.data, { data: item.data, czy_weekend: item.czy_weekend, swiaty: {} });
+        map.set(item.data, { data: item.data, czy_weekend: Boolean(item.czy_weekend), swiaty: {} });
       }
       Object.assign(map.get(item.data).swiaty, item.swiaty || {});
     }
@@ -106,7 +165,21 @@ function getMergedPopulation() {
   return Array.from(map.values()).sort((a, b) => a.data.localeCompare(b.data));
 }
 
-function getAvailableWorlds(mergedPop) {
+function getAllKnownWorlds() {
+  const set = new Set();
+  for (const arr of [state.popPublic, state.popPrivate]) {
+    if (!Array.isArray(arr)) continue;
+    for (const row of arr) {
+      if (!row || !row.swiaty) continue;
+      for (const w of Object.keys(row.swiaty)) {
+        set.add(w);
+      }
+    }
+  }
+  return Array.from(set).sort((a, b) => a.localeCompare(b));
+}
+
+function getScopedWorlds(mergedPop) {
   const set = new Set();
   for (const row of mergedPop) {
     for (const w of Object.keys(row.swiaty)) {
@@ -116,43 +189,61 @@ function getAvailableWorlds(mergedPop) {
   return Array.from(set).sort((a, b) => a.localeCompare(b));
 }
 
-function syncWorldSelects(worlds) {
+function syncChartWorldSelect(scopedWorlds) {
   const topSelect = document.getElementById("worldSelect");
-  const bottomSelect = document.getElementById("bracketsWorldSelect");
-  const prev = state.selectedWorld;
+  const prev = state.chartWorld;
 
   if (topSelect) {
-    topSelect.innerHTML = '<option value="__ALL__">Wszystkie światy (suma)</option>';
-  }
-  if (bottomSelect) {
-    bottomSelect.innerHTML = '<option value="__ALL__">Wybierz konkretny świat...</option>';
-  }
-
-  for (const w of worlds) {
-    const label = capitalize(w);
-
-    if (topSelect) {
-      const optTop = document.createElement("option");
-      optTop.value = w;
-      optTop.textContent = label;
-      topSelect.appendChild(optTop);
-    }
-
-    if (bottomSelect) {
-      const optBottom = document.createElement("option");
-      optBottom.value = w;
-      optBottom.textContent = label;
-      bottomSelect.appendChild(optBottom);
+    topSelect.innerHTML = '<option value="__ALL__">Wykresy: Wszystkie światy (suma)</option>';
+    for (const w of scopedWorlds) {
+      const opt = document.createElement("option");
+      opt.value = w;
+      opt.textContent = `Wykresy: ${formatWorldName(w)}`;
+      topSelect.appendChild(opt);
     }
   }
 
-  if (prev !== "__ALL__" && worlds.includes(prev)) {
+  if (prev !== "__ALL__" && scopedWorlds.includes(prev)) {
     if (topSelect) topSelect.value = prev;
-    if (bottomSelect) bottomSelect.value = prev;
   } else {
-    state.selectedWorld = "__ALL__";
+    state.chartWorld = "__ALL__";
     if (topSelect) topSelect.value = "__ALL__";
-    if (bottomSelect) bottomSelect.value = "__ALL__";
+  }
+
+  const clearBtn = document.getElementById("clearChartWorldBtn");
+  if (clearBtn) {
+    clearBtn.classList.toggle("hidden", state.chartWorld === "__ALL__");
+  }
+
+  const syncBtn = document.getElementById("syncBracketsWorldBtn");
+  if (syncBtn) {
+    const showSync = state.chartWorld !== "__ALL__" && state.chartWorld !== state.bracketsWorld;
+    syncBtn.classList.toggle("hidden", !showSync);
+    if (showSync) {
+      syncBtn.textContent = `Wczytaj ${formatWorldName(state.chartWorld)} do tabeli`;
+    }
+  }
+}
+
+function populateBracketsWorldSelect(allWorlds) {
+  const bottomSelect = document.getElementById("bracketsWorldSelect");
+  if (!bottomSelect) return;
+
+  const prev = state.bracketsWorld;
+  bottomSelect.innerHTML = '<option value="__ALL__">Wybierz świat...</option>';
+
+  for (const w of allWorlds) {
+    const opt = document.createElement("option");
+    opt.value = w;
+    opt.textContent = formatWorldName(w);
+    bottomSelect.appendChild(opt);
+  }
+
+  if (prev !== "__ALL__" && allWorlds.includes(prev)) {
+    bottomSelect.value = prev;
+  } else {
+    state.bracketsWorld = "__ALL__";
+    bottomSelect.value = "__ALL__";
   }
 }
 
@@ -218,13 +309,13 @@ function renderKPIs(mergedPop) {
       totalLatest += val;
       if (val > bestCount) {
         bestCount = val;
-        bestWorld = `${capitalize(w)} (${val})`;
+        bestWorld = `${formatWorldName(w)} (${val})`;
       }
     }
   }
 
-  if (state.selectedWorld !== "__ALL__") {
-    const val = latest.swiaty[state.selectedWorld];
+  if (state.chartWorld !== "__ALL__") {
+    const val = latest.swiaty[state.chartWorld];
     lastOnlineEl.textContent = typeof val === "number" ? String(val) : "Brak (null)";
   } else {
     lastOnlineEl.textContent = String(totalLatest);
@@ -233,30 +324,107 @@ function renderKPIs(mergedPop) {
   topWorldEl.textContent = bestWorld;
 }
 
+function renderRankingList(mergedPop) {
+  const container = document.getElementById("rankingList");
+  const toggleBtn = document.getElementById("toggleRankingBtn");
+  if (!container) return;
+
+  const sums = {};
+  const counts = {};
+
+  for (const row of mergedPop) {
+    for (const [w, val] of Object.entries(row.swiaty)) {
+      if (typeof val === "number") {
+        sums[w] = (sums[w] || 0) + val;
+        counts[w] = (counts[w] || 0) + 1;
+      }
+    }
+  }
+
+  const entries = Object.keys(sums).map((w) => {
+    const avg = sums[w] / counts[w];
+    const cat = getWorldCategory(w);
+    return {
+      world: w,
+      displayName: formatWorldName(w),
+      avg,
+      avgFormatted: avg.toFixed(1),
+      cat
+    };
+  });
+
+  if (!entries.length) {
+    container.innerHTML = '<div class="empty-cell">Brak danych do wyświetlenia rankingu.</div>';
+    if (toggleBtn) toggleBtn.classList.add("hidden");
+    return;
+  }
+
+  const maxAvg = Math.max(...entries.map((e) => e.avg), 1);
+
+  entries.sort((a, b) => {
+    switch (state.rankingSort) {
+      case "avg_asc":
+        return a.avg - b.avg || a.world.localeCompare(b.world);
+      case "name_asc":
+        return a.world.localeCompare(b.world);
+      case "avg_desc":
+      default:
+        return b.avg - a.avg || a.world.localeCompare(b.world);
+    }
+  });
+
+  const hasOverflow = entries.length > RANKING_COLLAPSED_LIMIT;
+  if (toggleBtn) {
+    toggleBtn.classList.toggle("hidden", !hasOverflow);
+    if (hasOverflow) {
+      toggleBtn.textContent = state.rankingExpanded
+        ? `Zwiń do Top ${RANKING_COLLAPSED_LIMIT}`
+        : `Pokaż wszystkie światy (${entries.length})`;
+    }
+  }
+
+  const visibleEntries =
+    hasOverflow && !state.rankingExpanded
+      ? entries.slice(0, RANKING_COLLAPSED_LIMIT)
+      : entries;
+
+  container.innerHTML = visibleEntries
+    .map((item, idx) => {
+      const pct = Math.max(2, Math.round((item.avg / maxAvg) * 100));
+      const isSelected = state.chartWorld === item.world;
+      const rankNum = String(idx + 1).padStart(2, "0");
+
+      return `
+        <button
+          type="button"
+          role="listitem"
+          class="ranking-row${isSelected ? " is-selected" : ""}"
+          data-world="${escapeHtml(item.world)}"
+          title="${escapeHtml(item.displayName)} (${item.cat.label}) — średnia: ${item.avgFormatted}"
+        >
+          <span class="rank-pos">${rankNum}</span>
+          <span class="rank-name ${item.cat.cssClass}">${escapeHtml(item.displayName)}</span>
+          <span class="rank-bar-track">
+            <span class="rank-bar-fill" style="width: ${pct}%"></span>
+          </span>
+          <span class="rank-val">${item.avgFormatted}</span>
+        </button>
+      `;
+    })
+    .join("");
+}
+
 function renderTrendChart(mergedPop) {
   const ctx = document.getElementById("trendChart");
   const badge = document.getElementById("trendBadge");
   if (!ctx || typeof Chart === "undefined") return;
 
   const labels = mergedPop.map((r) => r.data);
-  const values = mergedPop.map((r) => {
-    if (state.selectedWorld !== "__ALL__") {
-      const v = r.swiaty[state.selectedWorld];
-      return typeof v === "number" ? v : null;
-    }
-    let sum = 0;
-    let hasAny = false;
-    for (const v of Object.values(r.swiaty)) {
-      if (typeof v === "number") {
-        sum += v;
-        hasAny = true;
-      }
-    }
-    return hasAny ? sum : null;
-  });
+  const values = mergedPop.map((r) => getRowValueForChartWorld(r));
 
   if (badge) {
-    badge.textContent = state.selectedWorld === "__ALL__" ? "Suma zakresu" : capitalize(state.selectedWorld);
+    badge.textContent =
+      state.chartWorld === "__ALL__" ? "Suma zakresu" : formatWorldName(state.chartWorld);
   }
 
   if (state.trendChart) {
@@ -276,7 +444,8 @@ function renderTrendChart(mergedPop) {
           fill: true,
           tension: 0.22,
           spanGaps: true,
-          pointRadius: labels.length > 40 ? 1.5 : 3
+          pointRadius: labels.length > 40 ? 1.5 : 3,
+          pointBackgroundColor: "#38bdf8"
         }
       ]
     },
@@ -288,12 +457,12 @@ function renderTrendChart(mergedPop) {
       },
       scales: {
         x: {
-          ticks: { color: "#94a3b8", maxTicksLimit: 8 },
+          ticks: { color: "#94a3b8", maxTicksLimit: 6, font: { family: "IBM Plex Mono", size: 10 } },
           grid: { color: "rgba(51, 65, 85, 0.45)" }
         },
         y: {
           beginAtZero: true,
-          ticks: { color: "#94a3b8" },
+          ticks: { color: "#94a3b8", font: { family: "IBM Plex Mono", size: 10 } },
           grid: { color: "rgba(51, 65, 85, 0.45)" }
         }
       }
@@ -301,71 +470,118 @@ function renderTrendChart(mergedPop) {
   });
 }
 
-function renderRankingChart(mergedPop) {
-  const ctx = document.getElementById("rankingChart");
-  const badge = document.getElementById("rankingBadge");
+function renderActivityChart(mergedPop) {
+  const ctx = document.getElementById("activityChart");
+  const peakBadge = document.getElementById("peakHourBadge");
+  const quietBadge = document.getElementById("quietHourBadge");
   if (!ctx || typeof Chart === "undefined") return;
 
-  const scopeLabels = { all: "Wszystkie", public: "Publiczne", private: "Prywatne" };
-  if (badge) {
-    badge.textContent = scopeLabels[state.scope];
-  }
-
-  const sums = {};
-  const counts = {};
+  const weekdaySums = new Array(24).fill(0);
+  const weekdayCounts = new Array(24).fill(0);
+  const weekendSums = new Array(24).fill(0);
+  const weekendCounts = new Array(24).fill(0);
+  const totalSums = new Array(24).fill(0);
+  const totalCounts = new Array(24).fill(0);
 
   for (const row of mergedPop) {
-    for (const [w, val] of Object.entries(row.swiaty)) {
-      if (typeof val === "number") {
-        sums[w] = (sums[w] || 0) + val;
-        counts[w] = (counts[w] || 0) + 1;
+    const hour = extractHour(row.data);
+    if (hour === null || hour < 0 || hour > 23) continue;
+    const val = getRowValueForChartWorld(row);
+    if (val === null) continue;
+
+    totalSums[hour] += val;
+    totalCounts[hour] += 1;
+
+    if (row.czy_weekend) {
+      weekendSums[hour] += val;
+      weekendCounts[hour] += 1;
+    } else {
+      weekdaySums[hour] += val;
+      weekdayCounts[hour] += 1;
+    }
+  }
+
+  const labels = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
+  const weekdayAvg = weekdaySums.map((s, h) =>
+    weekdayCounts[h] > 0 ? Math.round((s / weekdayCounts[h]) * 10) / 10 : null
+  );
+  const weekendAvg = weekendSums.map((s, h) =>
+    weekendCounts[h] > 0 ? Math.round((s / weekendCounts[h]) * 10) / 10 : null
+  );
+
+  let peakHour = null;
+  let peakVal = -1;
+  let quietHour = null;
+  let quietVal = Infinity;
+
+  for (let h = 0; h < 24; h += 1) {
+    if (totalCounts[h] > 0) {
+      const avg = totalSums[h] / totalCounts[h];
+      if (avg > peakVal) {
+        peakVal = avg;
+        peakHour = h;
+      }
+      if (avg < quietVal) {
+        quietVal = avg;
+        quietHour = h;
       }
     }
   }
 
-  const ranking = Object.keys(sums)
-    .map((w) => ({
-      world: w,
-      avg: Math.round((sums[w] / counts[w]) * 10) / 10
-    }))
-    .sort((a, b) => b.avg - a.avg)
-    .slice(0, 15);
-
-  if (state.rankingChart) {
-    state.rankingChart.destroy();
+  if (peakBadge) {
+    peakBadge.textContent =
+      peakHour !== null
+        ? `Szczyt: ${String(peakHour).padStart(2, "0")}:00 (${peakVal.toFixed(1)})`
+        : "Szczyt: -";
   }
 
-  state.rankingChart = new Chart(ctx, {
+  if (quietBadge) {
+    quietBadge.textContent =
+      quietHour !== null
+        ? `Najciszej: ${String(quietHour).padStart(2, "0")}:00 (${quietVal.toFixed(1)})`
+        : "Najciszej: -";
+  }
+
+  if (state.activityChart) {
+    state.activityChart.destroy();
+  }
+
+  state.activityChart = new Chart(ctx, {
     type: "bar",
     data: {
-      labels: ranking.map((r) => capitalize(r.world)),
+      labels,
       datasets: [
         {
-          label: "Średnia online",
-          data: ranking.map((r) => r.avg),
-          backgroundColor: ranking.map((r) =>
-            r.world === state.selectedWorld ? "#facc15" : "#38bdf8"
-          ),
-          borderRadius: 5
+          label: "Dni robocze",
+          data: weekdayAvg,
+          backgroundColor: "#38bdf8",
+          borderRadius: 4
+        },
+        {
+          label: "Weekendy",
+          data: weekendAvg,
+          backgroundColor: "#fbbf24",
+          borderRadius: 4
         }
       ]
     },
     options: {
-      indexAxis: "y",
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
-        legend: { display: false }
+        legend: {
+          labels: { color: "#f1f5f9", font: { family: "IBM Plex Sans", weight: "600", size: 11 } }
+        }
       },
       scales: {
         x: {
-          beginAtZero: true,
-          ticks: { color: "#94a3b8" },
-          grid: { color: "rgba(51, 65, 85, 0.45)" }
+          ticks: { color: "#94a3b8", maxTicksLimit: 12, font: { family: "IBM Plex Mono", size: 10 } },
+          grid: { color: "rgba(51, 65, 85, 0.35)" }
         },
         y: {
-          ticks: { color: "#f1f5f9" },
-          grid: { display: false }
+          beginAtZero: true,
+          ticks: { color: "#94a3b8", font: { family: "IBM Plex Mono", size: 10 } },
+          grid: { color: "rgba(51, 65, 85, 0.45)" }
         }
       }
     }
@@ -395,11 +611,38 @@ function buildMobsTooltipHtml(minLvl, maxLvl) {
   }
 
   return `
-    <span class="mob-tooltip-trigger" tabindex="0">
+    <button type="button" class="mob-tooltip-trigger" aria-expanded="false">
       Moby (${totalMatched})
       <div class="mob-tooltip">${groups.join("")}</div>
-    </span>
+    </button>
   `;
+}
+
+function closeAllMobTooltips() {
+  document.querySelectorAll(".mob-tooltip-trigger.is-open").forEach((el) => {
+    el.classList.remove("is-open");
+    el.setAttribute("aria-expanded", "false");
+  });
+  const backdrop = document.getElementById("mobTooltipBackdrop");
+  if (backdrop) {
+    backdrop.remove();
+  }
+}
+
+function toggleMobTooltip(trigger) {
+  const wasOpen = trigger.classList.contains("is-open");
+  closeAllMobTooltips();
+  if (!wasOpen) {
+    trigger.classList.add("is-open");
+    trigger.setAttribute("aria-expanded", "true");
+    if (window.matchMedia("(max-width: 768px)").matches) {
+      const backdrop = document.createElement("div");
+      backdrop.id = "mobTooltipBackdrop";
+      backdrop.className = "mob-tooltip-backdrop";
+      backdrop.addEventListener("click", closeAllMobTooltips);
+      document.body.appendChild(backdrop);
+    }
+  }
 }
 
 function getLivePlayersInRange(minLvl, maxLvl) {
@@ -465,15 +708,16 @@ function renderBracketsTable() {
 
   if (!tbody) return;
 
-  if (state.selectedWorld === "__ALL__") {
+  if (state.bracketsWorld === "__ALL__") {
     if (refreshBtn) refreshBtn.classList.add("hidden");
     if (expandAllBtn) expandAllBtn.classList.add("hidden");
     tbody.innerHTML =
-      '<tr><td colspan="5" class="empty-cell">Wybierz konkretny świat z listy po prawej lub u góry, aby zobaczyć przedziały i graczy online.</td></tr>';
+      '<tr><td colspan="5" class="empty-cell">Wybierz świat w przycisku „Świat tabeli” po prawej stronie, aby wczytać przedziały i listę graczy na żywo.</td></tr>';
     return;
   }
 
   if (refreshBtn) refreshBtn.classList.remove("hidden");
+
   const allBrackets = [
     ...(Array.isArray(state.bracketsPublic) ? state.bracketsPublic : []),
     ...(Array.isArray(state.bracketsPrivate) ? state.bracketsPrivate : [])
@@ -484,7 +728,7 @@ function renderBracketsTable() {
   let samples = 0;
 
   for (const entry of allBrackets) {
-    const worldData = entry && entry.swiaty ? entry.swiaty[state.selectedWorld] : null;
+    const worldData = entry && entry.swiaty ? entry.swiaty[state.bracketsWorld] : null;
     if (!worldData || typeof worldData !== "object") continue;
     samples += 1;
 
@@ -523,7 +767,7 @@ function renderBracketsTable() {
       if (isCollapsed) {
         const liveSummary =
           !state.liveLoading && Array.isArray(matchedLive)
-            ? ` · Online teraz: ${matchedLive.length}`
+            ? ` · Online: ${matchedLive.length}`
             : "";
 
         return `
@@ -531,10 +775,12 @@ function renderBracketsTable() {
             <td class="bracket-cell">
               <div class="bracket-wrap">
                 <button type="button" class="collapse-btn" data-bracket="${escapeHtml(bKey)}" title="Rozwiń przedział" aria-label="Rozwiń przedział">+</button>
-                <strong>${escapeHtml(bKey)}</strong>
+                <strong class="mono">${escapeHtml(bKey)}</strong>
               </div>
             </td>
-            <td colspan="4" class="collapsed-summary">Przedział zwinięty (Śr. graczy: ${avg}${liveSummary})</td>
+            <td class="col-hist-avg"></td>
+            <td class="col-hist-prof"></td>
+            <td colspan="2" class="collapsed-summary">Zwinięty (Śr.: ${avg}${liveSummary})</td>
           </tr>
         `;
       }
@@ -552,7 +798,7 @@ function renderBracketsTable() {
       const mobsTooltip = buildMobsTooltipHtml(minLvl, maxLvl);
       const liveCountHtml =
         !state.liveLoading && Array.isArray(matchedLive)
-          ? `<strong>${matchedLive.length}</strong>`
+          ? `<strong class="mono">${matchedLive.length}</strong>`
           : '<span class="mob-lvl">-</span>';
       const playersHtml = buildLivePlayersHtml(matchedLive);
 
@@ -560,13 +806,14 @@ function renderBracketsTable() {
         <tr>
           <td class="bracket-cell">
             <div class="bracket-wrap">
-              <button type="button" class="collapse-btn" data-bracket="${escapeHtml(bKey)}" title="Zwiń przedział" aria-label="Zwiń przedział">–</button>
-              <strong>${escapeHtml(bKey)}</strong>
+              <button type="button" class="collapse-btn" data-bracket="${escapeHtml(bKey)}" title="Zwiń przedział" aria-label="Zwiń przedział">-</button>
+              <strong class="mono">${escapeHtml(bKey)}</strong>
               ${mobsTooltip}
             </div>
+            <div class="mobile-bracket-meta">Śr.: ${avg} · ${escapeHtml(topProf)}</div>
           </td>
-          <td>${avg}</td>
-          <td>${escapeHtml(topProf)}</td>
+          <td class="col-hist-avg mono">${avg}</td>
+          <td class="col-hist-prof">${escapeHtml(topProf)}</td>
           <td>${liveCountHtml}</td>
           <td>${playersHtml}</td>
         </tr>
@@ -575,24 +822,27 @@ function renderBracketsTable() {
     .join("");
 }
 
-function selectWorld(world) {
-  state.selectedWorld = world;
-  const topSelect = document.getElementById("worldSelect");
+function selectChartWorld(world) {
+  state.chartWorld = world;
+  renderChartsSection();
+}
+
+function selectBracketsWorld(world) {
+  state.bracketsWorld = world;
   const bottomSelect = document.getElementById("bracketsWorldSelect");
-  if (topSelect) topSelect.value = world;
   if (bottomSelect) bottomSelect.value = world;
-  renderAll();
+  renderChartsSection();
   fetchLivePlayers(world, false);
 }
 
-function renderAll() {
+function renderChartsSection() {
   const mergedPop = getMergedPopulation();
-  const worlds = getAvailableWorlds(mergedPop);
-  syncWorldSelects(worlds);
+  const scopedWorlds = getScopedWorlds(mergedPop);
+  syncChartWorldSelect(scopedWorlds);
   renderKPIs(mergedPop);
+  renderRankingList(mergedPop);
   renderTrendChart(mergedPop);
-  renderRankingChart(mergedPop);
-  renderBracketsTable();
+  renderActivityChart(mergedPop);
 }
 
 async function init() {
@@ -619,6 +869,18 @@ async function init() {
   state.bracketsPrivate = brPriv;
   state.moby = moby;
 
+  if (Array.isArray(popPriv)) {
+    for (const row of popPriv) {
+      if (row && row.swiaty) {
+        for (const w of Object.keys(row.swiaty)) {
+          state.privateWorldSet.add(w.toLowerCase());
+        }
+      }
+    }
+  }
+
+  populateBracketsWorldSelect(getAllKnownWorlds());
+
   const scopeSwitch = document.getElementById("scopeSwitch");
   if (scopeSwitch) {
     scopeSwitch.addEventListener("click", (e) => {
@@ -627,32 +889,71 @@ async function init() {
       document.querySelectorAll("#scopeSwitch button").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       state.scope = btn.dataset.scope;
-      renderAll();
-      if (state.selectedWorld !== "__ALL__") {
-        fetchLivePlayers(state.selectedWorld, false);
-      }
+      renderChartsSection();
     });
   }
 
   const worldSelect = document.getElementById("worldSelect");
   if (worldSelect) {
     worldSelect.addEventListener("change", (e) => {
-      selectWorld(e.target.value);
+      selectChartWorld(e.target.value);
+    });
+  }
+
+  const clearChartWorldBtn = document.getElementById("clearChartWorldBtn");
+  if (clearChartWorldBtn) {
+    clearChartWorldBtn.addEventListener("click", () => {
+      selectChartWorld("__ALL__");
+    });
+  }
+
+  const rankingSort = document.getElementById("rankingSort");
+  if (rankingSort) {
+    rankingSort.addEventListener("change", (e) => {
+      state.rankingSort = e.target.value;
+      renderRankingList(getMergedPopulation());
+    });
+  }
+
+  const toggleRankingBtn = document.getElementById("toggleRankingBtn");
+  if (toggleRankingBtn) {
+    toggleRankingBtn.addEventListener("click", () => {
+      state.rankingExpanded = !state.rankingExpanded;
+      renderRankingList(getMergedPopulation());
+    });
+  }
+
+  const rankingList = document.getElementById("rankingList");
+  if (rankingList) {
+    rankingList.addEventListener("click", (e) => {
+      const row = e.target.closest("button.ranking-row[data-world]");
+      if (!row) return;
+      const clickedWorld = row.dataset.world;
+      selectChartWorld(state.chartWorld === clickedWorld ? "__ALL__" : clickedWorld);
     });
   }
 
   const bracketsWorldSelect = document.getElementById("bracketsWorldSelect");
   if (bracketsWorldSelect) {
     bracketsWorldSelect.addEventListener("change", (e) => {
-      selectWorld(e.target.value);
+      selectBracketsWorld(e.target.value);
+    });
+  }
+
+  const syncBracketsWorldBtn = document.getElementById("syncBracketsWorldBtn");
+  if (syncBracketsWorldBtn) {
+    syncBracketsWorldBtn.addEventListener("click", () => {
+      if (state.chartWorld !== "__ALL__") {
+        selectBracketsWorld(state.chartWorld);
+      }
     });
   }
 
   const refreshLiveBtn = document.getElementById("refreshLiveBtn");
   if (refreshLiveBtn) {
     refreshLiveBtn.addEventListener("click", () => {
-      if (state.selectedWorld !== "__ALL__") {
-        fetchLivePlayers(state.selectedWorld, true);
+      if (state.bracketsWorld !== "__ALL__") {
+        fetchLivePlayers(state.bracketsWorld, true);
       }
     });
   }
@@ -669,13 +970,26 @@ async function init() {
   const bracketsBody = document.getElementById("bracketsBody");
   if (bracketsBody) {
     bracketsBody.addEventListener("click", (e) => {
+      const mobBtn = e.target.closest("button.mob-tooltip-trigger");
+      if (mobBtn) {
+        e.stopPropagation();
+        toggleMobTooltip(mobBtn);
+        return;
+      }
       const btn = e.target.closest("button.collapse-btn[data-bracket]");
       if (!btn) return;
       toggleBracketCollapse(btn.dataset.bracket);
     });
   }
 
-  renderAll();
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".mob-tooltip-trigger")) {
+      closeAllMobTooltips();
+    }
+  });
+
+  renderChartsSection();
+  renderBracketsTable();
 }
 
 init();
