@@ -95,7 +95,7 @@ function getWorldCategory(world) {
     return { key: "pvp", label: "Pełne PvP", cssClass: "world-pvp" };
   }
   if (SWIATY_RP.has(w)) {
-    return { key: "rp", label: "Świat RP", cssClass: "world-rp" };
+    return { key: "rp", label: "Świat fabularny", cssClass: "world-rp" };
   }
   if (SWIATY_NONPVP.has(w)) {
     return { key: "nonpvp", label: "Bez PvP", cssClass: "world-nonpvp" };
@@ -194,11 +194,11 @@ function syncChartWorldSelect(scopedWorlds) {
   const prev = state.chartWorld;
 
   if (topSelect) {
-    topSelect.innerHTML = '<option value="__ALL__">Wykresy: Wszystkie światy (suma)</option>';
+    topSelect.innerHTML = '<option value="__ALL__">Wszystkie światy (suma)</option>';
     for (const w of scopedWorlds) {
       const opt = document.createElement("option");
       opt.value = w;
-      opt.textContent = `Wykresy: ${formatWorldName(w)}`;
+      opt.textContent = formatWorldName(w);
       topSelect.appendChild(opt);
     }
   }
