@@ -457,5 +457,22 @@
       "unia": 86,
       "valhalla": 29
     }
+  },
+  {
+    "data": "2026-12-10 21:59",
+    "czy_weekend": false,
+    "swiaty": {
+      "hades": 0,
+      "helios": 24,
+      "inferno": 10,
+      "legion": 13,
+      "mordor": 36,
+      "nexos": 31,
+      "orchidea": 13,
+      "pandora": 236,
+      "syberia": 41,
+      "unia": 76,
+      "valhalla": 16
+    }
   }
 ]
