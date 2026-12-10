@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -34,6 +35,12 @@ def zapisz_json(sciezka, dane):
     os.makedirs(os.path.dirname(sciezka), exist_ok=True)
     with open(sciezka, "w", encoding="utf-8") as f:
         json.dump(dane, f, ensure_ascii=False, indent=2)
+
+
+def czy_przerwa_techniczna(teraz):
+    """Zwraca True w codziennym oknie przerwy technicznej Margonem (03:35-05:15 czasu polskiego)."""
+    minuty_dnia = teraz.hour * 60 + teraz.minute
+    return (3 * 60 + 35) <= minuty_dnia <= (5 * 60 + 15)
 
 
 def przypisz_przedzial(lvl):
@@ -105,9 +112,14 @@ def _zapisz_grupe_do_historii(lista_swiatow, wyniki_mapa, znacznik_czasu, czy_we
     zapisz_json(plik_prz, historia_prz)
 
 
-def zbierz_migawke():
+def zbierz_migawke(wymus=False):
     teraz = datetime.now(ZoneInfo("Europe/Warsaw"))
     znacznik_czasu = teraz.strftime("%Y-%m-%d %H:%M")
+
+    if not wymus and czy_przerwa_techniczna(teraz):
+        print(f"[{znacznik_czasu}] Pominięto pomiar — okno przerwy technicznej (03:35-05:15).")
+        return
+
     czy_weekend = teraz.weekday() >= 5
 
     publiczne = list(BAZOWE_SWIATY_INFO.keys())
@@ -125,6 +137,24 @@ def zbierz_migawke():
         for swiat in nieudane:
             _, liczba, przedzialy = pobierz_dane_swiata(swiat)
             wyniki_mapa[swiat] = (liczba, przedzialy)
+
+    suma_publicznych = sum(
+        wyniki_mapa[s][0]
+        for s in publiczne
+        if isinstance(wyniki_mapa.get(s, (None,))[0], int)
+    )
+    suma_wszystkich = sum(
+        wyniki_mapa[s][0]
+        for s in wszystkie
+        if isinstance(wyniki_mapa.get(s, (None,))[0], int)
+    )
+
+    if suma_publicznych == 0 or suma_wszystkich == 0:
+        print(
+            f"[{znacznik_czasu}] Pominięto zapis — wykryto 0 graczy online "
+            f"(trwa przerwa techniczna lub restart serwerów)."
+        )
+        return
 
     _zapisz_grupe_do_historii(
         publiczne,
@@ -152,4 +182,4 @@ def zbierz_migawke():
 
 
 if __name__ == "__main__":
-    zbierz_migawke()
+    zbierz_migawke(wymus="--force" in sys.argv)

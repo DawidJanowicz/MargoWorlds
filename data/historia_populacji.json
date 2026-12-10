@@ -510,34 +510,6 @@
     }
   },
   {
-    "data": "2026-12-09 03:50",
-    "czy_weekend": false,
-    "swiaty": {
-      "aether": 0,
-      "aldous": 0,
-      "berufs": 0,
-      "brutal": 0,
-      "classic": 0,
-      "fobos": 0,
-      "gefion": 0,
-      "gordion": 0,
-      "hutena": 0,
-      "jaruna": 0,
-      "katahha": 0,
-      "lelwani": 0,
-      "luvia": 0,
-      "majuna": 0,
-      "nerthus": 0,
-      "nomada": 0,
-      "perkun": 0,
-      "tarhuna": 0,
-      "telawel": 0,
-      "tempest": 0,
-      "zemyna": 0,
-      "zorza": 0
-    }
-  },
-  {
     "data": "2026-12-09 07:48",
     "czy_weekend": false,
     "swiaty": {
@@ -955,34 +927,6 @@
       "tempest": 20,
       "zemyna": 20,
       "zorza": 47
-    }
-  },
-  {
-    "data": "2026-12-10 03:46",
-    "czy_weekend": false,
-    "swiaty": {
-      "aether": 0,
-      "aldous": 0,
-      "berufs": 0,
-      "brutal": 0,
-      "classic": 0,
-      "fobos": 0,
-      "gefion": 0,
-      "gordion": 0,
-      "hutena": 0,
-      "jaruna": 0,
-      "katahha": 0,
-      "lelwani": 0,
-      "luvia": 0,
-      "majuna": 0,
-      "nerthus": 0,
-      "nomada": 0,
-      "perkun": 0,
-      "tarhuna": 0,
-      "telawel": 0,
-      "tempest": 0,
-      "zemyna": 0,
-      "zorza": 0
     }
   },
   {

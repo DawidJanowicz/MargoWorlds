@@ -2,6 +2,7 @@ import json
 from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 RETENTION_DAYS = 30
@@ -25,6 +26,50 @@ def parse_timestamp(value: str) -> datetime | None:
         except ValueError:
             continue
     return None
+
+
+def is_zero_snapshot(swiaty: dict) -> bool:
+    if not isinstance(swiaty, dict) or not swiaty:
+        return False
+    numeric_vals = [v for v in swiaty.values() if isinstance(v, (int, float))]
+    return len(numeric_vals) > 0 and sum(numeric_vals) == 0
+
+
+def purge_zero_snapshots() -> None:
+    """Usuwa z wszystkich plików historii migawki, w których wszystkie światy miały 0 graczy."""
+    dead_timestamps = set()
+
+    for filename in POP_FILES:
+        path = DATA_DIR / filename
+        if not path.exists():
+            continue
+        with path.open("r", encoding="utf-8") as f:
+            entries = json.load(f)
+        if not isinstance(entries, list):
+            continue
+        for item in entries:
+            if isinstance(item, dict) and is_zero_snapshot(item.get("swiaty", {})):
+                ts = item.get("data")
+                if ts:
+                    dead_timestamps.add(ts)
+
+    if not dead_timestamps:
+        return
+
+    for filename in POP_FILES + BRACKET_FILES:
+        path = DATA_DIR / filename
+        if not path.exists():
+            continue
+        with path.open("r", encoding="utf-8") as f:
+            entries = json.load(f)
+        if not isinstance(entries, list):
+            continue
+        cleaned = [item for item in entries if item.get("data") not in dead_timestamps]
+        if len(cleaned) != len(entries):
+            with path.open("w", encoding="utf-8") as f:
+                json.dump(cleaned, f, ensure_ascii=False, indent=2)
+
+    print(f"Usunięto zerowe migawki z przerwy technicznej: {sorted(dead_timestamps)}")
 
 
 def compact_population_file(path: Path, cutoff: datetime) -> None:
@@ -153,7 +198,9 @@ def compact_brackets_file(path: Path, cutoff: datetime) -> None:
 
 
 def run() -> None:
-    cutoff = datetime.now() - timedelta(days=RETENTION_DAYS)
+    purge_zero_snapshots()
+    now_warsaw = datetime.now(ZoneInfo("Europe/Warsaw")).replace(tzinfo=None)
+    cutoff = now_warsaw - timedelta(days=RETENTION_DAYS)
     for filename in POP_FILES:
         compact_population_file(DATA_DIR / filename, cutoff)
     for filename in BRACKET_FILES:

@@ -2,7 +2,7 @@ name: Zbieranie statystyk Margonem
 
 on:
   schedule:    
-  - cron: '17 */2 * * *' # co 2 godziny, w 17 minucie (aby uniknac 'korkow')
+  - cron: '21 * * * *' # co godzine w 21 minucie
   workflow_dispatch:
 
 permissions:

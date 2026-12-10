@@ -15,12 +15,12 @@ const KATEGORIE_MOBOW = [
 ];
 
 const DOMYSLNE_PRYWATNE = new Set([
-  "aether", "arkadia", "avalon", "cronus", "dream",
-  "elysium", "majorka", "mordor", "pandora", "rivendell", "unia"
+  "hades", "helios", "inferno", "legion", "mordor",
+  "nexos", "orchidea", "pandora", "syberia", "unia", "valhalla"
 ]);
 
-const SWIATY_NONPVP = new Set(["syberia"]);
-const SWIATY_PVP = new Set(["inferno"]);
+const SWIATY_NONPVP = new Set(["majuna"]);
+const SWIATY_PVP = new Set(["berufs", "brutal", "perkun"]);
 const SWIATY_RP = new Set(["nerthus"]);
 
 const RANKING_COLLAPSED_LIMIT = 12;
@@ -652,10 +652,11 @@ function getLivePlayersInRange(minLvl, maxLvl) {
 
   return state.livePlayers
     .map((p) => {
-      const code = p.p || "";
+      const code = (p.p || p.prof || "").toLowerCase();
+      const rawLvl = p.l !== undefined ? p.l : (p.lvl !== undefined ? p.lvl : p.level);
       return {
-        nick: p.n || "-",
-        lvl: parseInt(p.l, 10),
+        nick: p.n || p.nick || p.name || "-",
+        lvl: parseInt(rawLvl, 10),
         prof: PROFESJE[code] || code || "-",
         profClass: PROFESJE[code] ? `prof-${code}` : ""
       };
@@ -675,6 +676,10 @@ function buildLivePlayersHtml(matched) {
 
   if (!Array.isArray(matched)) {
     return '<span class="mob-lvl">-</span>';
+  }
+
+  if (Array.isArray(state.livePlayers) && state.livePlayers.length === 0) {
+    return '<span class="mob-lvl">0 graczy online na świecie (możliwa przerwa techniczna)</span>';
   }
 
   if (!matched.length) {
