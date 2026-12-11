@@ -1,0 +1,34 @@
+name: Aktualizacja bazy mobów Margonem
+
+on:
+  schedule:
+    # 1 dnia co drugiego miesiąca 08:30 UTC
+    - cron: '30 8 1 1,3,5,7,9,11 *'
+  workflow_dispatch:
+permissions:
+  contents: write
+
+jobs:
+  update-moby:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pobranie repozytorium
+        uses: actions/checkout@v4
+
+      - name: Konfiguracja Pythona
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalacja bibliotek
+        run: pip install -r requirements.txt
+
+      - name: Aktualizacja bazy mobów z forum
+        run: printf "\n" | python update_moby.py
+
+      - name: Zapisanie zmian w data/moby.json
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add data/moby.json
+          git diff --staged --quiet || (git commit -m "Automatyczna aktualizacja bazy mobów" && git pull --rebase && git push)

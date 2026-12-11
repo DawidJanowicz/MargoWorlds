@@ -25,6 +25,7 @@ const SWIATY_RP = new Set(["nerthus"]);
 
 const RANKING_COLLAPSED_LIMIT = 12;
 const STORAGE_COLLAPSED_KEY = "margoworlds_collapsed_brackets";
+const STORAGE_WATCHLIST_KEY = "margoworlds_watchlist";
 
 function loadCollapsedBrackets() {
   try {
@@ -44,6 +45,32 @@ function saveCollapsedBrackets(set) {
   }
 }
 
+function loadWatchlist() {
+  const map = new Map();
+  try {
+    const raw = localStorage.getItem(STORAGE_WATCHLIST_KEY);
+    if (!raw) return map;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      for (const nick of parsed) {
+        const clean = String(nick || "").trim();
+        if (clean) {
+          map.set(clean.toLowerCase(), clean);
+        }
+      }
+    }
+  } catch {
+  }
+  return map;
+}
+
+function saveWatchlist(map) {
+  try {
+    localStorage.setItem(STORAGE_WATCHLIST_KEY, JSON.stringify(Array.from(map.values())));
+  } catch {
+  }
+}
+
 const state = {
   scope: "all",
   chartWorld: "__ALL__",
@@ -54,9 +81,15 @@ const state = {
   popPrivate: [],
   bracketsPublic: [],
   bracketsPrivate: [],
+  hourlyProfile: null,
   privateWorldSet: new Set(DOMYSLNE_PRYWATNE),
   moby: {},
   collapsedBrackets: loadCollapsedBrackets(),
+  watchlist: loadWatchlist(),
+  liveSearch: "",
+  liveProfFilter: "all",
+  liveOnlyWatchlist: false,
+  highlightedBracket: null,
   livePlayers: null,
   liveWorld: null,
   liveLoading: false,
@@ -103,6 +136,13 @@ function getWorldCategory(world) {
   return { key: "normal", label: "Zwykły publiczny", cssClass: "world-normal" };
 }
 
+function isWorldInCurrentScope(world) {
+  const isPriv = state.privateWorldSet.has(world.toLowerCase());
+  if (state.scope === "public") return !isPriv;
+  if (state.scope === "private") return isPriv;
+  return true;
+}
+
 function escapeHtml(str) {
   return String(str)
     .replace(/&/g, "&amp;")
@@ -120,9 +160,25 @@ function parseBracketRange(key) {
   return [parts[0] || 1, parts[1] || 999];
 }
 
+function getBracketKeyForLevel(lvl) {
+  if (lvl <= 50) return "1-50";
+  if (lvl <= 100) return "51-100";
+  if (lvl <= 150) return "101-150";
+  if (lvl <= 200) return "151-200";
+  if (lvl <= 250) return "201-250";
+  if (lvl <= 299) return "251-299";
+  return "300+";
+}
+
 function extractHour(dateStr) {
   const match = String(dateStr || "").match(/(\d{2}):\d{2}/);
   return match ? parseInt(match[1], 10) : null;
+}
+
+function isCompactedRow(row) {
+  if (!row || typeof row !== "object") return false;
+  if (row.skompresowane === true) return true;
+  return String(row.data || "").endsWith(" 12:00");
 }
 
 function getRowValueForChartWorld(row) {
@@ -149,9 +205,16 @@ function getMergedPopulation() {
     for (const item of entries) {
       if (!item || !item.data) continue;
       if (!map.has(item.data)) {
-        map.set(item.data, { data: item.data, czy_weekend: Boolean(item.czy_weekend), swiaty: {} });
+        map.set(item.data, {
+          data: item.data,
+          czy_weekend: Boolean(item.czy_weekend),
+          skompresowane: Boolean(item.skompresowane),
+          swiaty: {}
+        });
       }
-      Object.assign(map.get(item.data).swiaty, item.swiaty || {});
+      const existing = map.get(item.data);
+      if (item.skompresowane) existing.skompresowane = true;
+      Object.assign(existing.swiaty, item.swiaty || {});
     }
   };
 
@@ -247,21 +310,38 @@ function populateBracketsWorldSelect(allWorlds) {
   }
 }
 
+function normalizeLivePlayer(p) {
+  const code = (p.p || p.prof || "").toLowerCase();
+  const rawLvl = p.l !== undefined ? p.l : (p.lvl !== undefined ? p.lvl : p.level);
+  const nick = p.n || p.nick || p.name || "-";
+  return {
+    nick,
+    nickLower: nick.toLowerCase(),
+    lvl: parseInt(rawLvl, 10),
+    profCode: code,
+    prof: PROFESJE[code] || code || "-",
+    profClass: PROFESJE[code] ? `prof-${code}` : ""
+  };
+}
+
 async function fetchLivePlayers(world, force) {
   if (world === "__ALL__") {
     state.livePlayers = null;
     state.liveWorld = null;
     state.liveError = null;
+    renderWatchlistBar();
     return;
   }
 
   if (!force && state.liveWorld === world && Array.isArray(state.livePlayers)) {
+    renderWatchlistBar();
     return;
   }
 
   state.liveLoading = true;
   state.liveError = null;
   state.liveWorld = world;
+  renderWatchlistBar();
   renderBracketsTable();
 
   try {
@@ -272,12 +352,25 @@ async function fetchLivePlayers(world, force) {
       throw new Error(`HTTP ${res.status}`);
     }
     const data = await res.json();
-    state.livePlayers = Array.isArray(data) ? data : [];
+    state.livePlayers = Array.isArray(data) ? data.map(normalizeLivePlayer) : [];
+
+    // Uaktualnij wielkość liter nicków na liście obserwowanych zgodnie z API
+    let watchlistChanged = false;
+    for (const p of state.livePlayers) {
+      if (state.watchlist.has(p.nickLower) && state.watchlist.get(p.nickLower) !== p.nick) {
+        state.watchlist.set(p.nickLower, p.nick);
+        watchlistChanged = true;
+      }
+    }
+    if (watchlistChanged) {
+      saveWatchlist(state.watchlist);
+    }
   } catch {
     state.livePlayers = null;
     state.liveError = "Nie udało się pobrać listy graczy na żywo (brak połączenia lub blokada CORS przeglądarki).";
   } finally {
     state.liveLoading = false;
+    renderWatchlistBar();
     renderBracketsTable();
   }
 }
@@ -476,38 +569,103 @@ function renderActivityChart(mergedPop) {
   const quietBadge = document.getElementById("quietHourBadge");
   if (!ctx || typeof Chart === "undefined") return;
 
-  const weekdaySums = new Array(24).fill(0);
-  const weekdayCounts = new Array(24).fill(0);
-  const weekendSums = new Array(24).fill(0);
-  const weekendCounts = new Array(24).fill(0);
-  const totalSums = new Array(24).fill(0);
-  const totalCounts = new Array(24).fill(0);
+  // Agregujemy osobno na świat i godzinę (archiwum profil_godzinowy.json + bieżące nieskompresowane próbki)
+  const worldStats = new Map();
+  const ensureWorldHours = (w) => {
+    if (!worldStats.has(w)) {
+      worldStats.set(w, {
+        wdSum: new Array(24).fill(0),
+        wdCnt: new Array(24).fill(0),
+        weSum: new Array(24).fill(0),
+        weCnt: new Array(24).fill(0)
+      });
+    }
+    return worldStats.get(w);
+  };
+
+  const addArchivedBucket = (bucket, isWeekend) => {
+    if (!bucket || typeof bucket !== "object") return;
+    for (const [w, hoursObj] of Object.entries(bucket)) {
+      if (state.chartWorld !== "__ALL__" && w !== state.chartWorld) continue;
+      if (state.chartWorld === "__ALL__" && !isWorldInCurrentScope(w)) continue;
+      if (!hoursObj || typeof hoursObj !== "object") continue;
+
+      const entry = ensureWorldHours(w);
+      for (const [hKey, slot] of Object.entries(hoursObj)) {
+        const h = parseInt(hKey, 10);
+        if (Number.isNaN(h) || h < 0 || h > 23 || !slot) continue;
+        const s = Number(slot.suma || 0);
+        const c = Number(slot.probki || 0);
+        if (c > 0) {
+          if (isWeekend) {
+            entry.weSum[h] += s;
+            entry.weCnt[h] += c;
+          } else {
+            entry.wdSum[h] += s;
+            entry.wdCnt[h] += c;
+          }
+        }
+      }
+    }
+  };
+
+  if (state.hourlyProfile) {
+    addArchivedBucket(state.hourlyProfile.dni_robocze, false);
+    addArchivedBucket(state.hourlyProfile.weekendy, true);
+  }
 
   for (const row of mergedPop) {
+    if (isCompactedRow(row)) continue;
     const hour = extractHour(row.data);
     if (hour === null || hour < 0 || hour > 23) continue;
-    const val = getRowValueForChartWorld(row);
-    if (val === null) continue;
 
-    totalSums[hour] += val;
-    totalCounts[hour] += 1;
+    for (const [w, val] of Object.entries(row.swiaty || {})) {
+      if (typeof val !== "number") continue;
+      if (state.chartWorld !== "__ALL__" && w !== state.chartWorld) continue;
 
-    if (row.czy_weekend) {
-      weekendSums[hour] += val;
-      weekendCounts[hour] += 1;
-    } else {
-      weekdaySums[hour] += val;
-      weekdayCounts[hour] += 1;
+      const entry = ensureWorldHours(w);
+      if (row.czy_weekend) {
+        entry.weSum[hour] += val;
+        entry.weCnt[hour] += 1;
+      } else {
+        entry.wdSum[hour] += val;
+        entry.wdCnt[hour] += 1;
+      }
     }
   }
 
-  const labels = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
-  const weekdayAvg = weekdaySums.map((s, h) =>
-    weekdayCounts[h] > 0 ? Math.round((s / weekdayCounts[h]) * 10) / 10 : null
-  );
-  const weekendAvg = weekendSums.map((s, h) =>
-    weekendCounts[h] > 0 ? Math.round((s / weekendCounts[h]) * 10) / 10 : null
-  );
+  const weekdayAvg = new Array(24).fill(null);
+  const weekendAvg = new Array(24).fill(null);
+  const combinedAvg = new Array(24).fill(null);
+
+  for (let h = 0; h < 24; h += 1) {
+    let wdTotal = 0;
+    let wdHas = false;
+    let weTotal = 0;
+    let weHas = false;
+    let allSum = 0;
+    let allProbki = 0;
+
+    for (const entry of worldStats.values()) {
+      if (entry.wdCnt[h] > 0) {
+        wdTotal += entry.wdSum[h] / entry.wdCnt[h];
+        wdHas = true;
+      }
+      if (entry.weCnt[h] > 0) {
+        weTotal += entry.weSum[h] / entry.weCnt[h];
+        weHas = true;
+      }
+      const wTotalProbki = entry.wdCnt[h] + entry.weCnt[h];
+      if (wTotalProbki > 0) {
+        allSum += (entry.wdSum[h] + entry.weSum[h]) / wTotalProbki;
+        allProbki += 1;
+      }
+    }
+
+    if (wdHas) weekdayAvg[h] = Math.round(wdTotal * 10) / 10;
+    if (weHas) weekendAvg[h] = Math.round(weTotal * 10) / 10;
+    if (allProbki > 0) combinedAvg[h] = allSum;
+  }
 
   let peakHour = null;
   let peakVal = -1;
@@ -515,8 +673,8 @@ function renderActivityChart(mergedPop) {
   let quietVal = Infinity;
 
   for (let h = 0; h < 24; h += 1) {
-    if (totalCounts[h] > 0) {
-      const avg = totalSums[h] / totalCounts[h];
+    const avg = combinedAvg[h];
+    if (avg !== null) {
       if (avg > peakVal) {
         peakVal = avg;
         peakHour = h;
@@ -541,6 +699,8 @@ function renderActivityChart(mergedPop) {
         ? `Najciszej: ${String(quietHour).padStart(2, "0")}:00 (${quietVal.toFixed(1)})`
         : "Najciszej: -";
   }
+
+  const labels = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
 
   if (state.activityChart) {
     state.activityChart.destroy();
@@ -588,6 +748,132 @@ function renderActivityChart(mergedPop) {
   });
 }
 
+/* Watchlist */
+function addWatchlistNick(rawNick) {
+  const clean = String(rawNick || "").trim();
+  if (!clean) return;
+  const key = clean.toLowerCase();
+
+  if (Array.isArray(state.livePlayers)) {
+    const found = state.livePlayers.find((p) => p.nickLower === key);
+    state.watchlist.set(key, found ? found.nick : clean);
+  } else {
+    state.watchlist.set(key, clean);
+  }
+
+  saveWatchlist(state.watchlist);
+  renderWatchlistBar();
+  renderBracketsTable();
+}
+
+function removeWatchlistNick(nickLower) {
+  state.watchlist.delete(nickLower);
+  saveWatchlist(state.watchlist);
+  renderWatchlistBar();
+  renderBracketsTable();
+}
+
+function toggleWatchlistNick(nick) {
+  const key = String(nick || "").trim().toLowerCase();
+  if (!key) return;
+  if (state.watchlist.has(key)) {
+    removeWatchlistNick(key);
+  } else {
+    addWatchlistNick(nick);
+  }
+}
+
+function renderWatchlistBar() {
+  const chipsContainer = document.getElementById("watchlistChips");
+  const countTag = document.getElementById("watchlistCountTag");
+  if (!chipsContainer || !countTag) return;
+
+  const total = state.watchlist.size;
+  if (!total) {
+    countTag.textContent = "0 zapisanych";
+    chipsContainer.innerHTML = "";
+    return;
+  }
+
+  const onlineByNick = new Map();
+  if (state.bracketsWorld !== "__ALL__" && Array.isArray(state.livePlayers)) {
+    for (const p of state.livePlayers) {
+      onlineByNick.set(p.nickLower, p);
+    }
+  }
+
+  const entries = Array.from(state.watchlist.entries()).map(([key, displayNick]) => {
+    const live = onlineByNick.get(key) || null;
+    return { key, displayNick, live };
+  });
+
+  // Sortuj: najpierw online według poziomu, potem offline alfabetycznie
+  entries.sort((a, b) => {
+    if (a.live && !b.live) return -1;
+    if (!a.live && b.live) return 1;
+    if (a.live && b.live) return a.live.lvl - b.live.lvl || a.displayNick.localeCompare(b.displayNick);
+    return a.displayNick.localeCompare(b.displayNick);
+  });
+
+  const onlineCount = entries.filter((e) => e.live !== null).length;
+  if (state.bracketsWorld !== "__ALL__" && Array.isArray(state.livePlayers)) {
+    countTag.textContent = `${onlineCount}/${total} online (${formatWorldName(state.bracketsWorld)})`;
+  } else {
+    countTag.textContent = `${total} zapisanych`;
+  }
+
+  chipsContainer.innerHTML = entries
+    .map((item) => {
+      if (item.live) {
+        const bKey = !Number.isNaN(item.live.lvl) ? getBracketKeyForLevel(item.live.lvl) : "";
+        const meta = !Number.isNaN(item.live.lvl) ? `${item.live.lvl} ${item.live.prof}` : "online";
+        return `
+          <div class="watch-chip is-online">
+            <button type="button" class="watch-chip-jump" data-jump-bracket="${escapeHtml(bKey)}" title="Przejdź do przedziału ${escapeHtml(bKey)}">
+              <span class="watch-status-dot"></span>
+              <span class="watch-nick">${escapeHtml(item.displayNick)}</span>
+              <span class="watch-meta">${escapeHtml(meta)}</span>
+            </button>
+            <button type="button" class="watch-remove-btn" data-remove-watch="${escapeHtml(item.key)}" title="Usuń z obserwowanych" aria-label="Usuń z obserwowanych">×</button>
+          </div>
+        `;
+      }
+
+      const offlineLabel = state.bracketsWorld !== "__ALL__" && !state.liveLoading ? "offline" : "zapisany";
+      return `
+        <div class="watch-chip">
+          <span class="watch-status-dot"></span>
+          <span class="watch-nick">${escapeHtml(item.displayNick)}</span>
+          <span class="watch-meta">${offlineLabel}</span>
+          <button type="button" class="watch-remove-btn" data-remove-watch="${escapeHtml(item.key)}" title="Usuń z obserwowanych" aria-label="Usuń z obserwowanych">×</button>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function jumpToBracket(bKey) {
+  if (!bKey) return;
+  if (state.collapsedBrackets.has(bKey)) {
+    state.collapsedBrackets.delete(bKey);
+    saveCollapsedBrackets(state.collapsedBrackets);
+  }
+  state.highlightedBracket = bKey;
+  renderBracketsTable();
+
+  const rowEl = document.querySelector(`tr[data-bracket-row="${CSS.escape(bKey)}"]`);
+  if (rowEl) {
+    rowEl.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  window.setTimeout(() => {
+    if (state.highlightedBracket === bKey) {
+      state.highlightedBracket = null;
+      renderBracketsTable();
+    }
+  }, 2200);
+}
+
+/* Mobs tooltip */
 function buildMobsTooltipHtml(minLvl, maxLvl) {
   const groups = [];
   let totalMatched = 0;
@@ -645,23 +931,39 @@ function toggleMobTooltip(trigger) {
   }
 }
 
+/* Live Players & Search Filtering */
+function hasActiveLiveFilter() {
+  return (
+    state.liveSearch.trim() !== "" ||
+    state.liveProfFilter !== "all" ||
+    state.liveOnlyWatchlist
+  );
+}
+
+function matchesLiveFilter(player) {
+  if (state.liveOnlyWatchlist && !state.watchlist.has(player.nickLower)) {
+    return false;
+  }
+  if (state.liveProfFilter !== "all" && player.profCode !== state.liveProfFilter) {
+    return false;
+  }
+  const q = state.liveSearch.trim().toLowerCase();
+  if (!q) return true;
+
+  return (
+    player.nickLower.includes(q) ||
+    String(player.lvl).includes(q) ||
+    player.prof.toLowerCase().includes(q)
+  );
+}
+
 function getLivePlayersInRange(minLvl, maxLvl) {
   if (!Array.isArray(state.livePlayers)) {
     return null;
   }
 
   return state.livePlayers
-    .map((p) => {
-      const code = (p.p || p.prof || "").toLowerCase();
-      const rawLvl = p.l !== undefined ? p.l : (p.lvl !== undefined ? p.lvl : p.level);
-      return {
-        nick: p.n || p.nick || p.name || "-",
-        lvl: parseInt(rawLvl, 10),
-        prof: PROFESJE[code] || code || "-",
-        profClass: PROFESJE[code] ? `prof-${code}` : ""
-      };
-    })
-    .filter((p) => !Number.isNaN(p.lvl) && p.lvl >= minLvl && p.lvl <= maxLvl)
+    .filter((p) => !Number.isNaN(p.lvl) && p.lvl >= minLvl && p.lvl <= maxLvl && matchesLiveFilter(p))
     .sort((a, b) => a.lvl - b.lvl || a.nick.localeCompare(b.nick));
 }
 
@@ -687,10 +989,15 @@ function buildLivePlayersHtml(matched) {
   }
 
   const chips = matched
-    .map(
-      (p) =>
-        `<span class="player-chip"><span class="player-nick">${escapeHtml(p.nick)}</span> <span class="player-lvl">${p.lvl}</span> <span class="player-prof ${p.profClass}">${escapeHtml(p.prof)}</span></span>`
-    )
+    .map((p) => {
+      const isWatched = state.watchlist.has(p.nickLower);
+      const starHtml = isWatched ? '<span class="watch-star">★</span>' : "";
+      const title = isWatched
+        ? `${p.nick} jest na liście obserwowanych (kliknij, aby usunąć)`
+        : `Kliknij, aby dodać ${p.nick} do obserwowanych`;
+
+      return `<button type="button" class="player-chip${isWatched ? " is-watched" : ""}" data-toggle-watch="${escapeHtml(p.nick)}" title="${escapeHtml(title)}">${starHtml}<span class="player-nick">${escapeHtml(p.nick)}</span> <span class="player-lvl">${p.lvl}</span> <span class="player-prof ${p.profClass}">${escapeHtml(p.prof)}</span></button>`;
+    })
     .join("");
 
   return `<div class="players-list">${chips}</div>`;
@@ -710,18 +1017,22 @@ function renderBracketsTable() {
   const tbody = document.getElementById("bracketsBody");
   const refreshBtn = document.getElementById("refreshLiveBtn");
   const expandAllBtn = document.getElementById("expandAllBracketsBtn");
+  const searchToolbar = document.getElementById("liveSearchToolbar");
+  const searchSummary = document.getElementById("liveSearchSummary");
 
   if (!tbody) return;
 
   if (state.bracketsWorld === "__ALL__") {
     if (refreshBtn) refreshBtn.classList.add("hidden");
     if (expandAllBtn) expandAllBtn.classList.add("hidden");
+    if (searchToolbar) searchToolbar.classList.add("hidden");
     tbody.innerHTML =
       '<tr><td colspan="5" class="empty-cell">Wybierz świat w przycisku „Świat tabeli” po prawej stronie, aby wczytać przedziały i listę graczy na żywo.</td></tr>';
     return;
   }
 
   if (refreshBtn) refreshBtn.classList.remove("hidden");
+  if (searchToolbar) searchToolbar.classList.remove("hidden");
 
   const allBrackets = [
     ...(Array.isArray(state.bracketsPublic) ? state.bracketsPublic : []),
@@ -749,6 +1060,7 @@ function renderBracketsTable() {
   const keys = Object.keys(sumByBracket);
   if (!samples || !keys.length) {
     if (expandAllBtn) expandAllBtn.classList.add("hidden");
+    if (searchSummary) searchSummary.classList.add("hidden");
     tbody.innerHTML =
       '<tr><td colspan="5" class="empty-cell">Brak zapisanych danych przedziałów dla tego świata.</td></tr>';
     return;
@@ -756,75 +1068,106 @@ function renderBracketsTable() {
 
   keys.sort((a, b) => parseBracketRange(a)[0] - parseBracketRange(b)[0]);
 
+  const filterActive = hasActiveLiveFilter();
   const hasCollapsed = keys.some((k) => state.collapsedBrackets.has(k));
   if (expandAllBtn) {
-    expandAllBtn.classList.toggle("hidden", !hasCollapsed);
+    expandAllBtn.classList.toggle("hidden", !hasCollapsed || filterActive);
   }
 
-  tbody.innerHTML = keys
-    .map((bKey) => {
-      const total = sumByBracket[bKey];
-      const avg = (total / samples).toFixed(1);
-      const [minLvl, maxLvl] = parseBracketRange(bKey);
-      const matchedLive = getLivePlayersInRange(minLvl, maxLvl);
-      const isCollapsed = state.collapsedBrackets.has(bKey);
+  let totalMatchedPlayers = 0;
+  const rowsHtml = [];
 
-      if (isCollapsed) {
-        const liveSummary =
-          !state.liveLoading && Array.isArray(matchedLive)
-            ? ` · Online: ${matchedLive.length}`
-            : "";
+  for (const bKey of keys) {
+    const total = sumByBracket[bKey];
+    const avg = (total / samples).toFixed(1);
+    const [minLvl, maxLvl] = parseBracketRange(bKey);
+    const matchedLive = getLivePlayersInRange(minLvl, maxLvl);
 
-        return `
-          <tr class="row-collapsed">
-            <td class="bracket-cell">
-              <div class="bracket-wrap">
-                <button type="button" class="collapse-btn" data-bracket="${escapeHtml(bKey)}" title="Rozwiń przedział" aria-label="Rozwiń przedział">+</button>
-                <strong class="mono">${escapeHtml(bKey)}</strong>
-              </div>
-            </td>
-            <td class="col-hist-avg"></td>
-            <td class="col-hist-prof"></td>
-            <td colspan="2" class="collapsed-summary">Zwinięty (Śr.: ${avg}${liveSummary})</td>
-          </tr>
-        `;
-      }
+    if (Array.isArray(matchedLive)) {
+      totalMatchedPlayers += matchedLive.length;
+    }
 
-      let topProf = "-";
-      if (total > 0) {
-        const pStats = profByBracket[bKey];
-        const bestCode = Object.keys(PROFESJE).reduce((a, b) =>
-          (pStats[a] || 0) >= (pStats[b] || 0) ? a : b
-        );
-        const pct = (((pStats[bestCode] || 0) / total) * 100).toFixed(1);
-        topProf = `${PROFESJE[bestCode]} (${pct}%)`;
-      }
+    // Gdy aktywny jest filtr wyszukiwania, ukryj puste przedziały
+    if (filterActive && !state.liveLoading && Array.isArray(matchedLive) && matchedLive.length === 0) {
+      continue;
+    }
 
-      const mobsTooltip = buildMobsTooltipHtml(minLvl, maxLvl);
-      const liveCountHtml =
+    const isCollapsed = !filterActive && state.collapsedBrackets.has(bKey);
+    const isHighlighted = state.highlightedBracket === bKey;
+
+    if (isCollapsed) {
+      const liveSummary =
         !state.liveLoading && Array.isArray(matchedLive)
-          ? `<strong class="mono">${matchedLive.length}</strong>`
-          : '<span class="mob-lvl">-</span>';
-      const playersHtml = buildLivePlayersHtml(matchedLive);
+          ? ` · Online: ${matchedLive.length}`
+          : "";
 
-      return `
-        <tr>
+      rowsHtml.push(`
+        <tr class="row-collapsed${isHighlighted ? " row-highlight" : ""}" data-bracket-row="${escapeHtml(bKey)}">
           <td class="bracket-cell">
             <div class="bracket-wrap">
-              <button type="button" class="collapse-btn" data-bracket="${escapeHtml(bKey)}" title="Zwiń przedział" aria-label="Zwiń przedział">-</button>
+              <button type="button" class="collapse-btn" data-bracket="${escapeHtml(bKey)}" title="Rozwiń przedział" aria-label="Rozwiń przedział">+</button>
               <strong class="mono">${escapeHtml(bKey)}</strong>
-              ${mobsTooltip}
             </div>
-            <div class="mobile-bracket-meta">Śr.: ${avg} · ${escapeHtml(topProf)}</div>
           </td>
-          <td class="col-hist-avg mono">${avg}</td>
-          <td class="col-hist-prof">${escapeHtml(topProf)}</td>
-          <td>${liveCountHtml}</td>
-          <td>${playersHtml}</td>
+          <td class="col-hist-avg"></td>
+          <td class="col-hist-prof"></td>
+          <td colspan="2" class="collapsed-summary">Zwinięty (Śr.: ${avg}${liveSummary})</td>
         </tr>
-      `;
-    })
-    .join("");
+      `);
+      continue;
+    }
+
+    let topProf = "-";
+    if (total > 0) {
+      const pStats = profByBracket[bKey];
+      const bestCode = Object.keys(PROFESJE).reduce((a, b) =>
+        (pStats[a] || 0) >= (pStats[b] || 0) ? a : b
+      );
+      const pct = (((pStats[bestCode] || 0) / total) * 100).toFixed(1);
+      topProf = `${PROFESJE[bestCode]} (${pct}%)`;
+    }
+
+    const mobsTooltip = buildMobsTooltipHtml(minLvl, maxLvl);
+    const liveCountHtml =
+      !state.liveLoading && Array.isArray(matchedLive)
+        ? `<strong class="mono">${matchedLive.length}</strong>`
+        : '<span class="mob-lvl">-</span>';
+    const playersHtml = buildLivePlayersHtml(matchedLive);
+
+    rowsHtml.push(`
+      <tr class="${isHighlighted ? "row-highlight" : ""}" data-bracket-row="${escapeHtml(bKey)}">
+        <td class="bracket-cell">
+          <div class="bracket-wrap">
+            <button type="button" class="collapse-btn" data-bracket="${escapeHtml(bKey)}" title="Zwiń przedział" aria-label="Zwiń przedział">-</button>
+            <strong class="mono">${escapeHtml(bKey)}</strong>
+            ${mobsTooltip}
+          </div>
+          <div class="mobile-bracket-meta">Śr.: ${avg} · ${escapeHtml(topProf)}</div>
+        </td>
+        <td class="col-hist-avg mono">${avg}</td>
+        <td class="col-hist-prof">${escapeHtml(topProf)}</td>
+        <td>${liveCountHtml}</td>
+        <td>${playersHtml}</td>
+      </tr>
+    `);
+  }
+
+  if (searchSummary) {
+    if (filterActive && !state.liveLoading && Array.isArray(state.livePlayers)) {
+      searchSummary.textContent = `Wyniki: ${totalMatchedPlayers}`;
+      searchSummary.classList.remove("hidden");
+    } else {
+      searchSummary.classList.add("hidden");
+    }
+  }
+
+  if (!rowsHtml.length) {
+    tbody.innerHTML =
+      '<tr><td colspan="5" class="empty-cell">Brak postaci online spełniających wybrane kryteria wyszukiwania.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = rowsHtml.join("");
 }
 
 function selectChartWorld(world) {
@@ -860,12 +1203,13 @@ async function init() {
     }
   }
 
-  const [popPub, popPriv, brPub, brPriv, moby] = await Promise.all([
+  const [popPub, popPriv, brPub, brPriv, moby, hourlyProfile] = await Promise.all([
     fetchJsonSafe("./data/historia_populacji.json", []),
     fetchJsonSafe("./data/historia_populacji_prywatne.json", []),
     fetchJsonSafe("./data/historia_przedzialow.json", []),
     fetchJsonSafe("./data/historia_przedzialow_prywatne.json", []),
-    fetchJsonSafe("./data/moby.json", {})
+    fetchJsonSafe("./data/moby.json", {}),
+    fetchJsonSafe("./data/profil_godzinowy.json", null)
   ]);
 
   state.popPublic = popPub;
@@ -873,6 +1217,7 @@ async function init() {
   state.bracketsPublic = brPub;
   state.bracketsPrivate = brPriv;
   state.moby = moby;
+  state.hourlyProfile = hourlyProfile;
 
   if (Array.isArray(popPriv)) {
     for (const row of popPriv) {
@@ -972,6 +1317,76 @@ async function init() {
     });
   }
 
+  /* Watchlist events */
+  const watchlistForm = document.getElementById("watchlistForm");
+  const watchlistInput = document.getElementById("watchlistInput");
+  if (watchlistForm && watchlistInput) {
+    watchlistForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = watchlistInput.value.trim();
+      if (val) {
+        addWatchlistNick(val);
+        watchlistInput.value = "";
+      }
+    });
+  }
+
+  const watchlistChips = document.getElementById("watchlistChips");
+  if (watchlistChips) {
+    watchlistChips.addEventListener("click", (e) => {
+      const removeBtn = e.target.closest("button[data-remove-watch]");
+      if (removeBtn) {
+        removeWatchlistNick(removeBtn.dataset.removeWatch);
+        return;
+      }
+      const jumpBtn = e.target.closest("button[data-jump-bracket]");
+      if (jumpBtn) {
+        jumpToBracket(jumpBtn.dataset.jumpBracket);
+      }
+    });
+  }
+
+  /* Live Search events */
+  const livePlayerSearch = document.getElementById("livePlayerSearch");
+  const clearLiveSearchBtn = document.getElementById("clearLiveSearchBtn");
+  if (livePlayerSearch) {
+    livePlayerSearch.addEventListener("input", (e) => {
+      state.liveSearch = e.target.value;
+      if (clearLiveSearchBtn) {
+        clearLiveSearchBtn.classList.toggle("hidden", state.liveSearch.trim() === "");
+      }
+      renderBracketsTable();
+    });
+  }
+
+  if (clearLiveSearchBtn && livePlayerSearch) {
+    clearLiveSearchBtn.addEventListener("click", () => {
+      state.liveSearch = "";
+      livePlayerSearch.value = "";
+      clearLiveSearchBtn.classList.add("hidden");
+      renderBracketsTable();
+      livePlayerSearch.focus();
+    });
+  }
+
+  const liveProfFilter = document.getElementById("liveProfFilter");
+  if (liveProfFilter) {
+    liveProfFilter.addEventListener("change", (e) => {
+      state.liveProfFilter = e.target.value;
+      renderBracketsTable();
+    });
+  }
+
+  const filterWatchlistBtn = document.getElementById("filterWatchlistBtn");
+  if (filterWatchlistBtn) {
+    filterWatchlistBtn.addEventListener("click", () => {
+      state.liveOnlyWatchlist = !state.liveOnlyWatchlist;
+      filterWatchlistBtn.classList.toggle("is-active", state.liveOnlyWatchlist);
+      filterWatchlistBtn.setAttribute("aria-pressed", String(state.liveOnlyWatchlist));
+      renderBracketsTable();
+    });
+  }
+
   const bracketsBody = document.getElementById("bracketsBody");
   if (bracketsBody) {
     bracketsBody.addEventListener("click", (e) => {
@@ -981,9 +1396,15 @@ async function init() {
         toggleMobTooltip(mobBtn);
         return;
       }
-      const btn = e.target.closest("button.collapse-btn[data-bracket]");
-      if (!btn) return;
-      toggleBracketCollapse(btn.dataset.bracket);
+      const collapseBtn = e.target.closest("button.collapse-btn[data-bracket]");
+      if (collapseBtn) {
+        toggleBracketCollapse(collapseBtn.dataset.bracket);
+        return;
+      }
+      const watchBtn = e.target.closest("button.player-chip[data-toggle-watch]");
+      if (watchBtn) {
+        toggleWatchlistNick(watchBtn.dataset.toggleWatch);
+      }
     });
   }
 
@@ -994,6 +1415,7 @@ async function init() {
   });
 
   renderChartsSection();
+  renderWatchlistBar();
   renderBracketsTable();
 }
 

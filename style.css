@@ -10,6 +10,7 @@
   --accent: #38bdf8;
   --accent-soft: rgba(56, 189, 248, 0.14);
   --accent-warm: #fbbf24;
+  --accent-warm-soft: rgba(251, 191, 36, 0.14);
   --nick: #7dd3fc;
   --lvl: #fbbf24;
   --w-normal: #60a5fa;
@@ -132,6 +133,7 @@ h1 {
 }
 
 select,
+.text-input,
 .btn-outline,
 .btn-ghost {
   font-family: inherit;
@@ -141,14 +143,23 @@ select,
   min-height: 38px;
 }
 
-select {
+select,
+.text-input {
   background-color: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
+}
+
+select {
   cursor: pointer;
 }
 
+.text-input::placeholder {
+  color: var(--muted);
+}
+
 select:focus,
+.text-input:focus,
 .btn-outline:focus,
 .btn-ghost:focus {
   outline: 2px solid var(--accent);
@@ -167,6 +178,12 @@ select:focus,
   border-color: var(--accent);
   color: var(--accent);
   background-color: var(--accent-soft);
+}
+
+.btn-outline.is-active {
+  background-color: var(--accent-warm-soft);
+  border-color: var(--accent-warm);
+  color: var(--accent-warm);
 }
 
 .btn-ghost {
@@ -461,6 +478,184 @@ select:focus,
   font-weight: 600;
 }
 
+/* Watchlist & Live Player Search */
+.watchlist-bar {
+  background-color: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.75rem 0.9rem;
+  margin-bottom: 0.85rem;
+}
+
+.watchlist-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.watchlist-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.watchlist-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent-warm);
+}
+
+.watchlist-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.watchlist-form .text-input {
+  width: 220px;
+}
+
+.watchlist-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.65rem;
+}
+
+.watchlist-chips:empty {
+  display: none;
+}
+
+.watch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 0.22rem 0.45rem 0.22rem 0.55rem;
+  font-size: 0.79rem;
+  color: var(--muted);
+}
+
+.watch-chip.is-online {
+  border-color: rgba(74, 222, 128, 0.5);
+  background-color: rgba(74, 222, 128, 0.08);
+  color: var(--text);
+}
+
+.watch-chip-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.watch-chip.is-online .watch-chip-jump:hover .watch-nick {
+  text-decoration: underline;
+}
+
+.watch-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--border-strong);
+  flex-shrink: 0;
+}
+
+.watch-chip.is-online .watch-status-dot {
+  background-color: #4ade80;
+}
+
+.watch-nick {
+  font-weight: 600;
+}
+
+.watch-chip.is-online .watch-nick {
+  color: var(--nick);
+}
+
+.watch-meta {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.watch-chip.is-online .watch-meta {
+  color: var(--lvl);
+}
+
+.watch-remove-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+  color: var(--muted);
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.9rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.watch-remove-btn:hover {
+  background-color: var(--surface-hover);
+  color: var(--tytan);
+}
+
+.live-search-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.85rem;
+}
+
+.search-input-wrap {
+  position: relative;
+  flex: 1 1 260px;
+  min-width: 200px;
+}
+
+.search-input-wrap .text-input {
+  width: 100%;
+  padding-right: 2rem;
+}
+
+.search-clear-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 1rem;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.search-clear-btn:hover {
+  color: var(--text);
+  background-color: var(--surface-alt);
+}
+
 .table-responsive {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
@@ -487,6 +682,10 @@ th {
   letter-spacing: 0.04em;
   font-weight: 700;
   background-color: var(--surface-alt);
+}
+
+tr.row-highlight td {
+  background-color: var(--accent-soft);
 }
 
 .bracket-cell {
@@ -625,8 +824,27 @@ tr.row-collapsed td {
   background-color: var(--bg);
   border: 1px solid var(--border);
   border-radius: 5px;
-  padding: 0.2rem 0.5rem;
+  padding: 0.22rem 0.5rem;
+  font-family: inherit;
   font-size: 0.79rem;
+  cursor: pointer;
+  text-align: left;
+}
+
+.player-chip:hover {
+  border-color: var(--accent-warm);
+  background-color: var(--surface-alt);
+}
+
+.player-chip.is-watched {
+  border-color: var(--accent-warm);
+  background-color: var(--accent-warm-soft);
+}
+
+.watch-star {
+  color: var(--accent-warm);
+  font-size: 0.75rem;
+  line-height: 1;
 }
 
 .player-nick {
@@ -708,6 +926,7 @@ tr.row-collapsed td {
   }
 
   select,
+  .text-input,
   .btn-outline,
   .btn-ghost {
     min-height: 42px;
@@ -783,6 +1002,29 @@ tr.row-collapsed td {
 
   .brackets-picker select {
     flex: 1;
+    min-width: 0;
+  }
+
+  .watchlist-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .watchlist-form {
+    width: 100%;
+  }
+
+  .watchlist-form .text-input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .live-search-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .search-input-wrap {
     min-width: 0;
   }
 

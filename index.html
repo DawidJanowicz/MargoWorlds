@@ -103,7 +103,7 @@
           <div class="panel-header">
             <div>
               <h2>Rozkład aktywności według godzin i weekendów</h2>
-              <p class="panel-hint">Średnie obłożenie w dni robocze oraz weekendy w cyklu dobowym.</p>
+              <p class="panel-hint">Średnie obłożenie z pełnej historii (bieżącej i zarchiwizowanej).</p>
             </div>
             <div class="tag-group">
               <span class="tag" id="peakHourBadge">Szczyt: -</span>
@@ -135,6 +135,53 @@
         </div>
       </div>
 
+      <div class="watchlist-bar" aria-label="Lista obserwowanych graczy">
+        <div class="watchlist-header">
+          <div class="watchlist-title-wrap">
+            <span class="watchlist-title">Obserwowani gracze</span>
+            <span class="tag" id="watchlistCountTag">0 zapisanych</span>
+          </div>
+          <form id="watchlistForm" class="watchlist-form">
+            <input
+              type="text"
+              id="watchlistInput"
+              class="text-input"
+              placeholder="Dodaj nick gracza..."
+              maxlength="40"
+              autocomplete="off"
+              aria-label="Dodaj nick do listy obserwowanych"
+            >
+            <button type="submit" class="btn-outline">Dodaj</button>
+          </form>
+        </div>
+        <div id="watchlistChips" class="watchlist-chips"></div>
+      </div>
+
+      <div id="liveSearchToolbar" class="live-search-toolbar hidden" aria-label="Wyszukiwarka postaci na żywo">
+        <div class="search-input-wrap">
+          <input
+            type="text"
+            id="livePlayerSearch"
+            class="text-input"
+            placeholder="Szukaj postaci na żywo (nick, poziom lub profesja)..."
+            autocomplete="off"
+            aria-label="Szukaj postaci na żywo"
+          >
+          <button type="button" id="clearLiveSearchBtn" class="search-clear-btn hidden" title="Wyczyść wyszukiwanie" aria-label="Wyczyść wyszukiwanie">×</button>
+        </div>
+        <select id="liveProfFilter" aria-label="Filtruj po profesji">
+          <option value="all">Wszystkie profesje</option>
+          <option value="w">Wojownik</option>
+          <option value="p">Paladyn</option>
+          <option value="b">Tancerz Ostrzy</option>
+          <option value="h">Łowca</option>
+          <option value="t">Tropiciel</option>
+          <option value="m">Mag</option>
+        </select>
+        <button type="button" id="filterWatchlistBtn" class="btn-outline" aria-pressed="false">Tylko obserwowani</button>
+        <span id="liveSearchSummary" class="tag hidden"></span>
+      </div>
+
       <div class="table-responsive">
         <table>
           <thead>
@@ -143,7 +190,7 @@
               <th class="col-hist-avg">Śr. graczy (historia)</th>
               <th class="col-hist-prof">Dominująca profesja (historia)</th>
               <th>Online teraz</th>
-              <th>Gracze w przedziale (na żywo)</th>
+              <th>Gracze w przedziale (na żywo — kliknij, aby obserwować)</th>
             </tr>
           </thead>
           <tbody id="bracketsBody">
