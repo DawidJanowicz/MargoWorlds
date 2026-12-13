@@ -1,135 +1,206 @@
-# AI_CONTEXT.md — Specyfikacja projektu i danych MargoWorlds (dla AI / LLM)
+# AI_CONTEXT.md — MargoWorlds
 
-Ten dokument zawiera kompletny kontekst techniczny, strukturę plików, schematy JSON, reguły przetwarzania danych oraz klasyfikację serwerów dla projektu **MargoWorlds** (monitor populacji gry MMORPG **Margonem**). Załącz ten plik wraz ze zbiorami z katalogu `data/`, aby przeprowadzić rzetelną analizę danych lub rozbudować projekt.
-
----
-
-## 1. Architektura i przepływ danych
-
-- **Źródło danych:** Oficjalne, publiczne pliki JSON udostępniane przez API gry pod adresem `https://staticinfo.margonem.pl/online/{nazwa_swiata}.json`.
-- **Harmonogram zbierania:** GitHub Actions (`.github/workflows/scrape.yml`) uruchamia `collector.py` co 2 godziny w 17. minucie godziny (`cron: '17 */2 * * *'`), zapisując znaczniki czasu w strefie polskiej (`Europe/Warsaw`).
-- **Retencja i kompresja archiwum (`compact_data.py`):**
-  - Pomiary z **ostatnich 30 dni** zachowują pełną szczegółowość (próbki co 2 godziny).
-  - Pomiary **starsze niż 30 dni** są automatycznie agregowane do **1 uśrednionego rekordu na dobę** (znacznik `YYYY-MM-DD 12:00`, wartości zaokrąglone do 1 miejsca po przecinku).
-- **Warstwa prezentacji i narzędzia:**
-  - **Dashboard WWW (GitHub Pages):** `index.html`, `style.css`, `app.js` (wykresy Chart.js + podgląd graczy na żywo).
-  - **Panel CLI (Python):** `main.py`, `check_world.py`, `config.py`, `update_moby.py`.
+Dokument kontekstowy opisujący architekturę, dotychczasowe wdrożenia, strukturę danych, ograniczenia techniczne oraz plan dalszego rozwoju projektu **MargoWorlds** (systemu monitorowania i analizy zaludnienia serwerów gry *Margonem*).
 
 ---
 
-## 2. Struktura plików projektu
+## 1. Przegląd projektu i stos technologiczny
+
+**MargoWorlds** to bezserwerowy (static + CI/CD) system zbierania, archiwizacji i wizualizacji statystyk graczy online z oficjalnego API gry Margonem (`https://staticinfo.margonem.pl/online/{swiat}.json`).
+
+* **Backend / CLI / ETL:** Python 3.11 (`requests`, `rich`, `tzdata`, `beautifulsoup4`).
+* **Automatyzacja (CI/CD):** GitHub Actions (planowane pod limit GitHub Student Pro).
+* **Baza danych:** Pliki płaskie JSON w katalogu `data/` wersjonowane bezpośrednio w repozytorium Git.
+* **Frontend (GitHub Pages):** Czysty HTML5, CSS3 i Vanilla JavaScript (ES6+) + `Chart.js` (CDN), bez bundlerów i frameworków.
+* **Design System:** Ciemny motyw typu data-dashboard (`#0f172a` tło, `#1e293b` karty, `#38bdf8` akcent główny, `#fbbf24` akcent pomocniczy), typografia `IBM Plex Sans` + `IBM Plex Mono`, podejście mobile-first.
+
+---
+
+## 2. Co zostało już zrealizowane (Historia wdrożeń)
+
+1. **Dashboard WWW (GitHub Pages):**
+   * Zbudowano responsywny interfejs (`index.html`, `style.css`, `app.js`) zastępujący pierwotny surowy wygląd.
+   * Wdrożono przełącznik zakresu (`Wszystkie` / `Publiczne` / `Prywatne`), selektor świata wykresów, pasek KPI (ostatni pomiar, liczba online, najludniejszy świat, liczba próbek) oraz ranking światów z sortowaniem i rozwijaniem (`Top 12` / wszystkie).
+2. **Kategoryzacja światów i wspólna konfiguracja (`meta_swiaty.json`):**
+   * Ujednolicono źródło prawdy w `config.py`, który eksportuje plik `data/meta_swiaty.json` dla frontendu.
+   * Obsługiwane są **22 światy publiczne** (w tym `nerthus` jako świat fabularny — kolor fioletowy, `berufs`, `brutal`, `perkun` jako pełne PvP — kolor czerwony, `majuna` jako bez PvP — kolor zielony, `luvia*` oznaczona jako najnowszy świat publiczny) oraz **11+ światów prywatnych** (kolor złoty/bursztynowy).
+3. **Ochrona przed przerwami technicznymi i „zatruciem” danych zerami:**
+   * `collector.py` blokuje zapis w codziennym oknie przerwy technicznej Margonem (**`03:35–05:15`** czasu `Europe/Warsaw`) oraz odrzuca każdą migawkę, w której suma graczy na światach publicznych lub wszystkich wynosi `0`.
+   * Błędy sieciowe pojedynczego świata zapisują wartość `null` zamiast `0`, co zapobiega sztucznemu zaniżaniu średnich.
+4. **Częstsze zbieranie próbek i oddzielenie profilu godzinowego od retencji 30-dniowej:**
+   * Harmonogram `scrape.yml` został zwiększony z co 2 godzin na **co 1 godzinę** (`21 * * * *`).
+   * `compact_data.py` przed spłaszczeniem wpisów starszych niż 30 dni do średniej dobowej (`12:00`, flaga `"skompresowane": true`) zapisuje ich dokładne wartości godzinowe (z podziałem na dni robocze i weekendy) w trwałym pliku `data/profil_godzinowy.json`. Dzięki temu wykres rozkładu godzinowego zachowuje wielomiesięczną precyzję bez sztucznego zawyżania godziny `12:00`.
+5. **Wyszukiwarka postaci na żywo i Lista Obserwowanych (Watchlist):**
+   * Tabela przedziałów poziomowych pobiera na żywo listę graczy z API dla wybranego świata i wyświetla ich w podziale na przedziały (`1-50` do `300+`).
+   * Dodano wyszukiwarkę tekstową (po nicku, poziomie lub nazwie profesji), filtr profesji oraz przełącznik **Tylko obserwowani** (z ukrywaniem pustych przedziałów podczas filtrowania).
+   * Wdrożono **Watchlist** w `localStorage` — graczy można dodawać ręcznie lub klikając ich chip w tabeli; pasek obserwowanych pokazuje status `online`/`offline`, poziom, profesję oraz pozwala jednym kliknięciem przewinąć stronę do przedziału, w którym znajduje się dany gracz.
+6. **Etap 1 roadmapy (zakres czasu, porównywarka, rozkład profesji):**
+   * Nad wykresem `Populacja w czasie` działa przełącznik `7 dni` / `30 dni` / `Wszystko` (`state.trendRange`, zapamiętywany w `localStorage`). Okno liczone jest od **ostatniego pomiaru**, nie od zegara przeglądarki.
+   * Porównywarka (`state.compareWorlds`, maks. 3 światy) nakłada osobne linie z legendą; przy pierwszym dodaniu dołącza aktualnie wybrany świat wykresu.
+   * Kolumna `Dominująca profesja` zastąpiona paskiem segmentowym 6 profesji (`--prof-w`..`--prof-m`) z rozwijanym (`<details>`) rozbiciem procentowym — działa też na telefonie w `mobile-bracket-meta`.
+   * Naprawiono sklejanie starszych wpisów w formacie `{ "data": "RRRR-MM-DD", "godzina": "GG:MM" }` (funkcja `getRowDateKey()`), wysokość pola wyszukiwarki na telefonie i przypięto `Chart.js` do `@4`.
+7. **Skanowanie światów prywatnych i baza mobów:**
+   * `config.py` ma funkcję `skanuj_i_zapisz_prywatne_swiaty()` (uruchamianą z CLI `main.py`), która wykrywa publicznie dostępne API światów prywatnych i dopisuje je do `data/swiaty_prywatne.json`. **Nie istnieje jeszcze** cotygodniowy workflow `scan_private.yml`, flaga `python config.py --scan` ani eksport `data/meta_swiaty.json` — klasyfikacja światów jest na razie zdublowana w `config.py` i na górze `app.js`.
+   * Dodano `update_moby.py` parsujący wątki Ekipy Garmory z forum Margonem do `data/moby.json` (z responsywnymi tooltipami mobów przypisanymi do przedziałów poziomowych w tabeli).
+
+---
+
+## 3. Aktualna struktura projektu
 
 ```text
 MargoWorlds/
-├── .github/workflows/scrape.yml            # Harmonogram GitHub Actions (co 2h)
+├── .github/
+│   └── workflows/
+│       ├── scrape.yml                        # Co 1h (21. min): collector.py -> compact_data.py -> git push
+│       └── update_moby.yml                   # Ręczny (workflow_dispatch): aktualizacja data/moby.json
 ├── data/
-│   ├── historia_populacji.json             # Historia populacji 21 światów publicznych
-│   ├── historia_populacji_prywatne.json    # Historia populacji światów prywatnych
-│   ├── historia_przedzialow.json           # Historia przedziałów i profesji (publiczne)
-│   ├── historia_przedzialow_prywatne.json  # Historia przedziałów i profesji (prywatne)
-│   └── moby.json                           # Baza Elit II, Herosów, Kolosów i Tytanów
-├── AI_CONTEXT.md                           # Ten plik (kontekst i schematy dla LLM)
-├── README.md                               # Dokumentacja główna projektu
-├── app.js                                  # Logika dashboardu WWW i wykresów
-├── check_world.py                          # Analiza przedziałów, profesji i mobów w CLI
-├── collector.py                            # Skrypt zapisujący migawki danych do data/
-├── compact_data.py                         # Agregacja wpisów starszych niż 30 dni
-├── config.py                               # Lista światów, sesja HTTP, obsługa prywatnych
-├── index.html                              # Struktura strony dashboardu WWW
-├── main.py                                 # Menu główne CLI (rich)
-├── requirements.txt                        # Zależności Pythona
-├── style.css                               # Style dashboardu WWW
-└── update_moby.py                          # Scraper bazy mobów z forum Margonem
+│   ├── historia_populacji.json               # Historia zaludnienia 22 światów publicznych
+│   ├── historia_przedzialow.json             # Historia przedziałów i profesji (światy publiczne)
+│   ├── historia_populacji_prywatne.json      # Historia zaludnienia światów prywatnych
+│   ├── historia_przedzialow_prywatne.json    # Historia przedziałów i profesji (światy prywatne)
+│   ├── profil_godzinowy.json                 # Skumulowane sumy i próbki per godzina (dni robocze vs weekendy)
+│   ├── moby.json                             # Baza Elit II, Herosów, Kolosów i Tytanów z forum gry
+│   └── swiaty_prywatne.json                  # Lista aktywnych światów prywatnych (w .gitignore, wymuszana w CI przez -f)
+├── .gitignore                                # Wyklucza venv oraz lokalne zmiany w data/swiaty_prywatne.json
+├── AI_CONTEXT.md                             # Dokumentacja techniczna i kontekst dla modeli AI
+├── README.md                                 # Dokumentacja główna repozytorium
+├── app.js                                    # Logika dashboardu WWW, wykresy Chart.js, Watchlist, Live Search
+├── check_world.py                            # Moduł CLI do analizy przedziałów, profesji, graczy i mobów
+├── collector.py                              # Pobieranie danych z API z ochroną przed przerwą techniczną
+├── compact_data.py                           # Usuwanie zerowych próbek, aktualizacja profilu godzinowego i retencja 30d
+├── config.py                                 # Definicje światów, sesja HTTP, skaner światów prywatnych, eksport meta
+├── index.html                                # Struktura HTML dashboardu GitHub Pages
+├── main.py                                   # Interaktywny panel konsolowy (CLI) oparty na bibliotece rich
+├── requirements.txt                          # Zależności Pythona
+├── style.css                                 # Style dashboardu WWW i układ responsywny
+└── update_moby.py                            # Scraper oficjalnych wątków forum Margonem do data/moby.json
 ```
 
 ---
 
-## 3. Schematy plików JSON
+## 4. Schematy plików danych (`data/*.json`)
 
-### A. `historia_populacji.json` i `historia_populacji_prywatne.json`
-
-Lista obiektów chronologicznych reprezentujących kolejne pomiary:
-
+### `historia_populacji.json` / `historia_populacji_prywatne.json`
+Tablica obiektów chronologicznych (strefa czasowa `Europe/Warsaw`). Najstarsze wpisy mają starszy format `"data": "2026-12-07", "godzina": "15:37", "dzien_tygodnia": "Poniedziałek"` — w JS zawsze używaj `getRowDateKey(row)`, nigdy surowego `row.data`:
 ```json
 [
   {
-    "data": "2026-12-08 19:17",
-    "czy_weekend": false,
+    "data": "2026-12-13 14:17",
+    "czy_weekend": true,
+    "skompresowane": false,
     "swiaty": {
-      "aldous": 214,
-      "berufs": 189,
-      "brutal": null
+      "aldous": 312,
+      "nerthus": 184,
+      "luvia": null
     }
   }
 ]
 ```
+* `null` oznacza brak odpowiedzi API w danej próbie (nie jest traktowane jako `0`).
+* Wpisy starsze niż 30 dni mają pole `"skompresowane": true`, godzinę ustawioną na `"12:00"` i uśrednione wartości dobowe.
 
-- `data` (`string`): znacznik czasu w formacie `YYYY-MM-DD HH:MM` (`Europe/Warsaw`).
-- `czy_weekend` (`boolean`): `true` dla soboty i niedzieli (lub dnia obejmującego weekend po kompresji), `false` dla dni roboczych (poniedziałek–piątek).
-- `swiaty` (`object`): słownik `nazwa_swiata -> liczba_graczy` (`int`, `float` dla rekordów skompresowanych dobowo lub `null`).
-
-### B. `historia_przedzialow.json` i `historia_przedzialow_prywatne.json`
-
-Lista obiektów chronologicznych z zagnieżdżonym podziałem na światy, przedziały poziomowe oraz profesje:
-
+### `historia_przedzialow.json` / `historia_przedzialow_prywatne.json`
+Tablica obiektów z rozbiciem na 7 przedziałów (`1-50`, `51-100`, `101-150`, `151-200`, `201-250`, `251-299`, `300+`) i 6 kodów profesji (`w` Wojownik, `p` Paladyn, `b` Tancerz Ostrzy, `h` Łowca, `t` Tropiciel, `m` Mag):
 ```json
 [
   {
-    "data": "2026-12-08 19:17",
-    "czy_weekend": false,
+    "data": "2026-12-13 14:17",
+    "czy_weekend": true,
     "swiaty": {
       "aldous": {
-        "1-29": { "suma": 18, "w": 4, "p": 3, "b": 2, "h": 3, "t": 2, "m": 4 },
-        "30-49": { "suma": 25, "w": 5, "p": 4, "b": 4, "h": 4, "t": 3, "m": 5 }
+        "1-50": { "suma": 45, "w": 8, "p": 7, "b": 9, "h": 6, "t": 5, "m": 10 }
       }
     }
   }
 ]
 ```
 
-**Mapowanie kodów profesji:**
-- `w` — Wojownik
-- `p` — Paladyn
-- `b` — Tancerz Ostrzy
-- `h` — Łowca
-- `t` — Tropiciel
-- `m` — Mag
-- `suma` — łączna liczba graczy w przedziale (`w + p + b + h + t + m`).
-
-### C. `moby.json`
-
-Słownik kategorii przeciwników i ich poziomów:
-
+### `profil_godzinowy.json`
+Trwałe archiwum zaktualizowane przed kompresją 30-dniową, pozwalające obliczyć wielomiesięczne średnie dla każdej godziny (`0`–`23`):
 ```json
 {
-  "elita_ii": [{ "nazwa": "Mushita", "poziom": 23 }],
-  "herosi": [{ "nazwa": "Domina Ecclesiae", "poziom": 21 }],
-  "kolosi": [{ "nazwa": "Mamlambo", "poziom": 35 }],
-  "tytani": [{ "nazwa": "Orla/Dziewicza Orlica", "poziom": 51 }]
+  "zaktualizowano": "2026-12-13 14:17",
+  "dni_robocze": {
+    "aldous": {
+      "18": { "suma": 4210.0, "probki": 12 }
+    }
+  },
+  "weekendy": {
+    "aldous": {
+      "18": { "suma": 5120.0, "probki": 10 }
+    }
+  }
+}
+```
+
+### `meta_swiaty.json` (PLANOWANY — jeszcze nie generowany)
+Docelowo generowany przez `config.py` (`eksportuj_meta_swiaty()`):
+```json
+{
+  "zaktualizowano": "2026-12-13 14:17",
+  "najnowszy_publiczny": "luvia",
+  "swiaty": {
+    "nerthus": {
+      "typ": "fabularny",
+      "zakres": "public",
+      "etykieta": "Świat fabularny",
+      "kolor_css": "world-rp"
+    }
+  }
 }
 ```
 
 ---
 
-## 4. Krytyczne zasady analizy danych (reguły dla LLM)
+## 5. Znane ograniczenia i ważne reguły dla AI
 
-1. **Rozróżnienie `null` oraz `0`:**
-   - **`null`** oznacza błąd sieciowy, timeout lub brak odpowiedzi endpointu API dla danego serwera podczas pomiaru (np. przerwa techniczna).
-   - **`0`** oznacza poprawny odczyt API, przy którym na serwerze faktycznie nie było zalogowanych graczy.
-   - **Wymóg obliczeniowy:** Przy wyliczaniu średnich, median, odchyleń standardowych i rankingów dla konkretnego świata **bezwzględnie ignoruj wartości `null`** (nie zamieniaj ich na `0`).
-2. **Łączenie światów publicznych i prywatnych:**
-   - Pliki `*_populacji.json` i `*_populacji_prywatne.json` są generowane w tym samym przebiegu `collector.py` z identycznym kluczem `data`. Aby uzyskać pełny obraz całej gry w danej chwili, łącz słowniki `swiaty` po wartości pola `data`.
-3. **Analiza godzinowa a kompresja dobowo-uśredniona:**
-   - Rekordy starsze niż 30 dni mają sztuczny znacznik godziny `12:00` (wynik działania `compact_data.py`). Przy badaniu rozkładu aktywności w ciągu doby (wyznaczanie godzin szczytu i najniższego ruchu) analizuj wyłącznie próbki niezagregowane lub odfiltruj rekordy starsze niż 30 dni, aby nie zniekształcać statystyk dla godziny `12:00`.
+1. **Blokada IP GitHub Actions na forum gry:** Serwer `forum.margonem.pl` odrzuca połączenia z zakresów IP centrów danych Azure (`ConnectTimeoutError`). Z tego powodu `update_moby.yml` ma wyłączony harmonogram `schedule` — aktualizację `data/moby.json` należy uruchamiać lokalnie z polskiego IP (`python update_moby.py`) i wypychać commitem.
+2. **Lokalne uruchamianie dashboardu:** Otwarcie `index.html` przez `file://` blokuje `fetch()` dla lokalnych plików JSON (CORS). Do podglądu lokalnego należy używać `python -m http.server 8000`.
+3. **Klucze w `localStorage` przeglądarki:**
+   * `margoworlds_collapsed_brackets` — tablica zwiniętych przedziałów w tabeli.
+   * `margoworlds_watchlist` — tablica nicków obserwowanych graczy (zachowuje oryginalną wielkość liter z API).
+   * `margoworlds_trend_range` — wybrany zakres wykresu głównego (`7d` / `30d` / `all`).
+4. **Nie modyfikować schematów historycznych w sposób wstecznie niekompatybilny:** Starsze wpisy w `historia_populacji*.json` mogą nie mieć klucza `"skompresowane"` — w `app.js` wykrywa się je również po sufiksie `" 12:00"`.
 
 ---
 
-## 5. Klasyfikacja serwerów
+## 6. Co planujemy (Roadmap funkcji)
 
-### Światy publiczne (21)
-- **Zwykłe (częściowe PvP na wybranych mapach):** `aldous`, `berufs`, `brutal`, `classic`, `fobos`, `gefion`, `hutena`, `jaruna`, `katahha`, `lelwani`, `majuna`, `nomada`, `perkun`, `tarhuna`, `telawel`, `tempest`, `zemyna`, `zorza`
-- **Bez PvP (Non-PvP):** `syberia`
-- **Pełne PvP:** `inferno`, `nerthus` *(serwer RP / fabularny z odrębnym regulaminem)*
+1. **Filtr zakresu czasu i porównywarka światów na wykresie głównym:**
+   * Przełącznik zakresu nad wykresem `Populacja w czasie` (`Ostatnie 7 dni` / `Ostatnie 30 dni` / `Wszystko`), niezbędny przy zbieraniu 23 próbek na dobę.
+   * Tryb porównania pozwalający nałożyć 2–3 wybrane światy na jednym wykresie liniowym (np. *Zorza* vs *Aldous* vs *Nerthus*) z osobnymi kolorami linii i legendą.
+2. **Pełny rozkład wszystkich 6 profesji w tabeli przedziałów:**
+   * Wykorzystanie pełnych danych z `historia_przedzialow*.json` (`w, p, b, h, t, m`) do renderowania w każdym wierszu poziomego paska udziału procentowego wszystkich 6 profesji wraz ze szczegółowym rozbiciem po najechaniu/kliknięciu.
+3. **Kalkulator „Kiedy najluźniej na danego moba”:**
+   * Moduł łączący `data/moby.json` z `historia_przedzialow*.json`: po wybraniu świata oraz konkretnego Herosa, Kolosa lub Tytana aplikacja wyznacza przedział poziomowy moba i wskazuje godziny oraz typ dnia (dzień roboczy / weekend), w których w tym przedziale jest statystycznie najmniej graczy.
+4. **Powiadomienia Webhook na Discorda (GitHub Actions):**
+   * Integracja z `DISCORD_WEBHOOK_URL` (przechowywanym w GitHub Secrets) w `collector.py` — wysyłanie alertów w przypadku wykrycia nowego oficjalnego świata w API lub gwałtownego skoku populacji na obserwowanym świecie (np. event/najazd).
+5. **Eksport i import Watchlisty (synchronizacja PC ↔ telefon):**
+   * Lekki modal lub pasek kopiowania/wklejania kodu JSON/Base64 z listą obserwowanych graczy, pozwalający przenieść `margoworlds_watchlist` między urządzeniami bez konieczności zakładania konta i backendu.
 
-### Domyślne światy prywatne (11)
-- `aether`, `arkadia`, `avalon`, `cronus`, `dream`, `elysium`, `majorka`, `mordor`, `pandora`, `rivendell`, `unia`
+---
+
+## 7. Plan wdrożenia (Etapy krok po kroku)
+
+### Etap 1: Rozbudowa wykresu głównego i tabeli profesji (Frontend) — ✅ ZROBIONE
+* **Pliki do modyfikacji:** `index.html`, `style.css`, `app.js`.
+* **Zakres prac:**
+  1. Dodać przełącznik zakresu czasu (`7d`, `30d`, `all`) filtrujący `mergedPop` przed przekazaniem do `renderTrendChart()`.
+  2. Rozszerzyć stan `chartWorld` o opcjonalną listę `compareWorlds` (maks. 3 światy) i dodać wieloliniowy dataset w `Chart.js`.
+  3. Zastąpić tekstową kolumnę `Dominująca profesja` w `renderBracketsTable()` komponentem wizualnym (pasek segmentowy 6 profesji w kolorach `--prof-w`..`--prof-m` + tooltip z dokładnymi wartościami procentowymi).
+* **Kryterium ukończenia:** Płynne przełączanie zakresu 7/30 dni, czytelne nakładanie się do 3 linii na wykresie głównym i widoczny udział wszystkich 6 profesji w każdym przedziale (również na ekranach mobilnych).
+
+### Etap 2: Kalkulator „Kiedy najluźniej na moba” i synchronizacja Watchlisty
+* **Pliki do modyfikacji:** `index.html`, `style.css`, `app.js`.
+* **Zakres prac:**
+  1. Dodać panel/sekcję wyboru moba z `state.moby` (pogrupowaną na *Elity II*, *Herosi*, *Kolosi*, *Tytani*).
+  2. Napisać funkcję agregującą średnie obłożenie godzinowe (`00:00–23:00`) z `historia_przedzialow*.json` dla przedziału poziomowego odpowiadającego wybranemu mobowi i wybranemu światu.
+  3. Dodać w pasku `watchlist-bar` przyciski **Eksportuj** (kopiowanie listy nicków do schowka) oraz **Importuj** (wklejenie i scalenie nicków z `localStorage`).
+* **Kryterium ukończenia:** Wybór dowolnego moba wyświetla Top 3 najcichsze godziny w dni robocze i weekendy; lista obserwowanych przenosi się jednym wklejeniem między komputerem a telefonem.
+
+### Etap 3: Alerty Discord Webhook i detekcja zmian w świecie gry (Backend / CI)
+* **Pliki do modyfikacji:** `collector.py`, `config.py`, `.github/workflows/scrape.yml`.
+* **Zakres prac:**
+  1. Przekazać zmienną środowiskową `DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}` w kroku `collector.py` w `scrape.yml`.
+  2. Dodać w `collector.py` opcjonalną funkcję `wyslij_powiadomienie_discord()` (działającą bezpiecznie tylko wtedy, gdy sekret jest ustawiony), wykrywającą anomalie populacji (np. przekroczenie progu lub wzrost >50% względem średniej z ostatnich próbek).
+* **Kryterium ukończenia:** Brak błędów w GitHub Actions przy pustym sekrecie oraz poprawne wysyłanie sformatowanego komunikatu Embed na Discorda po podaniu adresu Webhooka.

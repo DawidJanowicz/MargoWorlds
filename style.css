@@ -22,6 +22,12 @@
   --heros: #22d3ee;
   --kolos: #e879f9;
   --tytan: #f87171;
+  --prof-w: #f87171;
+  --prof-p: #facc15;
+  --prof-b: #fb923c;
+  --prof-h: #4ade80;
+  --prof-t: #2dd4bf;
+  --prof-m: #c084fc;
 }
 
 * {
@@ -446,6 +452,62 @@ select:focus,
   border-top: 1px dashed var(--border);
 }
 
+/* Zakres czasu i porównywarka */
+.segmented-sm button {
+  min-height: 30px;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.76rem;
+}
+
+.compare-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin: -0.35rem 0 0.8rem;
+}
+
+.compare-bar select {
+  min-height: 32px;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.78rem;
+}
+
+.compare-bar .btn-ghost {
+  min-height: 32px;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.76rem;
+}
+
+.compare-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.compare-chips:empty {
+  display: none;
+}
+
+.compare-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background-color: var(--bg);
+  border: 1px solid var(--chip-color, var(--border));
+  border-radius: 5px;
+  padding: 0.15rem 0.3rem 0.15rem 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.compare-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--chip-color, var(--accent));
+}
+
 .chart-wrap {
   position: relative;
   height: 270px;
@@ -864,12 +926,107 @@ tr.row-collapsed td {
   font-weight: 600;
 }
 
-.prof-w { color: #f87171; }
-.prof-p { color: #facc15; }
-.prof-b { color: #fb923c; }
-.prof-h { color: #4ade80; }
-.prof-t { color: #2dd4bf; }
-.prof-m { color: #c084fc; }
+.prof-w { color: var(--prof-w); }
+.prof-p { color: var(--prof-p); }
+.prof-b { color: var(--prof-b); }
+.prof-h { color: var(--prof-h); }
+.prof-t { color: var(--prof-t); }
+.prof-m { color: var(--prof-m); }
+
+.prof-bg-w { background-color: var(--prof-w); }
+.prof-bg-p { background-color: var(--prof-p); }
+.prof-bg-b { background-color: var(--prof-b); }
+.prof-bg-h { background-color: var(--prof-h); }
+.prof-bg-t { background-color: var(--prof-t); }
+.prof-bg-m { background-color: var(--prof-m); }
+
+/* Rozkład profesji w tabeli */
+.prof-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.9rem;
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin-bottom: 0.7rem;
+}
+
+.prof-details {
+  min-width: 180px;
+}
+
+.prof-details summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.prof-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.prof-details summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.prof-bar {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.prof-seg {
+  display: block;
+  height: 100%;
+}
+
+.prof-seg + .prof-seg {
+  box-shadow: inset 1px 0 0 rgba(15, 23, 42, 0.55);
+}
+
+.prof-details summary:hover .prof-bar {
+  border-color: var(--border-strong);
+}
+
+.prof-top {
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.prof-top .mono {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.prof-list {
+  list-style: none;
+  margin-top: 0.45rem;
+  padding: 0.45rem 0.55rem;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  display: grid;
+  gap: 0.18rem;
+  font-size: 0.76rem;
+}
+
+.prof-list li {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.prof-list .mono {
+  color: var(--text);
+}
 
 .empty-cell {
   text-align: center;
@@ -1025,6 +1182,7 @@ tr.row-collapsed td {
   }
 
   .search-input-wrap {
+    flex: 0 0 auto;
     min-width: 0;
   }
 
@@ -1039,11 +1197,33 @@ tr.row-collapsed td {
   }
 
   .mobile-bracket-meta {
-    display: block;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
     margin-top: 0.3rem;
     font-size: 0.73rem;
     line-height: 1.35;
     color: var(--muted);
+  }
+
+  .mobile-bracket-meta .prof-details {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .compare-bar select {
+    flex: 1 1 100%;
+    min-height: 42px;
+  }
+
+  .segmented-sm {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    width: 100%;
+  }
+
+  .segmented-sm button {
+    min-height: 38px;
   }
 
   th,
@@ -1083,4 +1263,4 @@ tr.row-collapsed td {
   .rank-name {
     font-size: 0.8rem;
   }
-}
+}

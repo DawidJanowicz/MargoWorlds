@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
 </head>
 <body>
   <header class="masthead">
@@ -92,7 +92,21 @@
               <h2>Populacja w czasie</h2>
               <p class="panel-hint">Przebieg historyczny liczby zalogowanych postaci.</p>
             </div>
-            <span class="tag" id="trendBadge">Suma zakresu</span>
+            <div class="tag-group">
+              <div class="segmented segmented-sm" id="trendRangeSwitch" role="group" aria-label="Zakres czasu wykresu">
+                <button type="button" data-range="7d">7 dni</button>
+                <button type="button" data-range="30d">30 dni</button>
+                <button type="button" data-range="all">Wszystko</button>
+              </div>
+              <span class="tag" id="trendBadge">Suma zakresu</span>
+            </div>
+          </div>
+          <div class="compare-bar" aria-label="Porównywarka światów">
+            <select id="compareWorldSelect" aria-label="Dodaj świat do porównania">
+              <option value="">+ Porównaj świat...</option>
+            </select>
+            <div id="compareChips" class="compare-chips"></div>
+            <button type="button" id="clearCompareBtn" class="btn-ghost hidden">Wyłącz porównanie</button>
           </div>
           <div class="chart-wrap">
             <canvas id="trendChart"></canvas>
@@ -182,13 +196,22 @@
         <span id="liveSearchSummary" class="tag hidden"></span>
       </div>
 
+      <div class="prof-legend" aria-label="Legenda kolorów profesji">
+        <span class="legend-item"><i class="swatch prof-bg-w"></i>Wojownik</span>
+        <span class="legend-item"><i class="swatch prof-bg-p"></i>Paladyn</span>
+        <span class="legend-item"><i class="swatch prof-bg-b"></i>Tancerz Ostrzy</span>
+        <span class="legend-item"><i class="swatch prof-bg-h"></i>Łowca</span>
+        <span class="legend-item"><i class="swatch prof-bg-t"></i>Tropiciel</span>
+        <span class="legend-item"><i class="swatch prof-bg-m"></i>Mag</span>
+      </div>
+
       <div class="table-responsive">
         <table>
           <thead>
             <tr>
               <th>Przedział</th>
               <th class="col-hist-avg">Śr. graczy (historia)</th>
-              <th class="col-hist-prof">Dominująca profesja (historia)</th>
+              <th class="col-hist-prof">Rozkład profesji (historia)</th>
               <th>Online teraz</th>
               <th>Gracze w przedziale (na żywo — kliknij, aby obserwować)</th>
             </tr>
@@ -205,4 +228,4 @@
 
   <script src="app.js"></script>
 </body>
-</html>
+</html>

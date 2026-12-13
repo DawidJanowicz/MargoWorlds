@@ -26,6 +26,28 @@ const SWIATY_RP = new Set(["nerthus"]);
 const RANKING_COLLAPSED_LIMIT = 12;
 const STORAGE_COLLAPSED_KEY = "margoworlds_collapsed_brackets";
 const STORAGE_WATCHLIST_KEY = "margoworlds_watchlist";
+const STORAGE_TREND_RANGE_KEY = "margoworlds_trend_range";
+
+const TREND_RANGES = { "7d": 7, "30d": 30, all: null };
+const COMPARE_MAX_WORLDS = 3;
+const COMPARE_COLORS = ["#38bdf8", "#fbbf24", "#c084fc"];
+const PROF_ORDER = ["w", "p", "b", "h", "t", "m"];
+
+function loadTrendRange() {
+  try {
+    const raw = localStorage.getItem(STORAGE_TREND_RANGE_KEY);
+    return raw && Object.prototype.hasOwnProperty.call(TREND_RANGES, raw) ? raw : "7d";
+  } catch {
+    return "7d";
+  }
+}
+
+function saveTrendRange(value) {
+  try {
+    localStorage.setItem(STORAGE_TREND_RANGE_KEY, value);
+  } catch {
+  }
+}
 
 function loadCollapsedBrackets() {
   try {
@@ -74,6 +96,8 @@ function saveWatchlist(map) {
 const state = {
   scope: "all",
   chartWorld: "__ALL__",
+  trendRange: loadTrendRange(),
+  compareWorlds: [],
   bracketsWorld: "__ALL__",
   rankingSort: "avg_desc",
   rankingExpanded: false,
@@ -181,6 +205,16 @@ function isCompactedRow(row) {
   return String(row.data || "").endsWith(" 12:00");
 }
 
+// Starsze wpisy mają format { data: "2026-12-07", godzina: "15:37" },
+// nowsze { data: "2026-12-07 15:37" } — sprowadzamy oba do "RRRR-MM-DD GG:MM".
+function getRowDateKey(item) {
+  const data = String((item && item.data) || "").trim();
+  if (!data) return "";
+  if (/\d{2}:\d{2}$/.test(data)) return data;
+  const godzina = String((item && item.godzina) || "").trim();
+  return godzina ? `${data} ${godzina}` : data;
+}
+
 function getRowValueForChartWorld(row) {
   if (state.chartWorld !== "__ALL__") {
     const v = row.swiaty[state.chartWorld];
@@ -204,15 +238,16 @@ function getMergedPopulation() {
     if (!Array.isArray(entries)) return;
     for (const item of entries) {
       if (!item || !item.data) continue;
-      if (!map.has(item.data)) {
-        map.set(item.data, {
-          data: item.data,
+      const key = getRowDateKey(item);
+      if (!map.has(key)) {
+        map.set(key, {
+          data: key,
           czy_weekend: Boolean(item.czy_weekend),
           skompresowane: Boolean(item.skompresowane),
           swiaty: {}
         });
       }
-      const existing = map.get(item.data);
+      const existing = map.get(key);
       if (item.skompresowane) existing.skompresowane = true;
       Object.assign(existing.swiaty, item.swiaty || {});
     }
@@ -507,17 +542,170 @@ function renderRankingList(mergedPop) {
     .join("");
 }
 
+/* Zakres czasu wykresu głównego */
+function parseRowDate(dateStr) {
+  const m = String(dateStr || "").match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}):(\d{2}))?/);
+  if (!m) return null;
+  return new Date(
+    Number(m[1]),
+    Number(m[2]) - 1,
+    Number(m[3]),
+    Number(m[4] || 0),
+    Number(m[5] || 0)
+  );
+}
+
+function filterByTrendRange(rows) {
+  const days = TREND_RANGES[state.trendRange];
+  if (!days || !rows.length) return rows;
+
+  // Punkt odniesienia to ostatni pomiar (nie zegar przeglądarki), dzięki czemu wykres
+  // nie robi się pusty, gdy zbieranie danych stoi przez kilka dni.
+  const last = parseRowDate(rows[rows.length - 1].data);
+  if (!last) return rows;
+  const cutoff = last.getTime() - days * 24 * 60 * 60 * 1000;
+
+  return rows.filter((r) => {
+    const d = parseRowDate(r.data);
+    return d !== null && d.getTime() >= cutoff;
+  });
+}
+
+function syncTrendRangeSwitch() {
+  document.querySelectorAll("#trendRangeSwitch button[data-range]").forEach((btn) => {
+    const isActive = btn.dataset.range === state.trendRange;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-pressed", String(isActive));
+  });
+}
+
+/* Porównywarka światów */
+function pruneCompareWorlds(scopedWorlds) {
+  const allowed = new Set(scopedWorlds);
+  state.compareWorlds = state.compareWorlds.filter((w) => allowed.has(w));
+}
+
+function addCompareWorld(world) {
+  if (!world || state.compareWorlds.includes(world)) return;
+  if (state.compareWorlds.length >= COMPARE_MAX_WORLDS) return;
+
+  // Przy pierwszym dodaniu dołącz aktualnie wybrany świat wykresu jako punkt odniesienia
+  if (
+    !state.compareWorlds.length &&
+    state.chartWorld !== "__ALL__" &&
+    state.chartWorld !== world
+  ) {
+    state.compareWorlds.push(state.chartWorld);
+  }
+  if (state.compareWorlds.length < COMPARE_MAX_WORLDS) {
+    state.compareWorlds.push(world);
+  }
+  renderChartsSection();
+}
+
+function removeCompareWorld(world) {
+  state.compareWorlds = state.compareWorlds.filter((w) => w !== world);
+  renderChartsSection();
+}
+
+function renderCompareControls(scopedWorlds) {
+  const select = document.getElementById("compareWorldSelect");
+  const chips = document.getElementById("compareChips");
+  const clearBtn = document.getElementById("clearCompareBtn");
+  if (!select || !chips) return;
+
+  const isFull = state.compareWorlds.length >= COMPARE_MAX_WORLDS;
+  const available = scopedWorlds.filter((w) => !state.compareWorlds.includes(w));
+
+  select.innerHTML = isFull
+    ? `<option value="">Limit ${COMPARE_MAX_WORLDS} światów</option>`
+    : '<option value="">+ Porównaj świat...</option>';
+  if (!isFull) {
+    for (const w of available) {
+      const opt = document.createElement("option");
+      opt.value = w;
+      opt.textContent = formatWorldName(w);
+      select.appendChild(opt);
+    }
+  }
+  select.disabled = isFull;
+  select.value = "";
+
+  chips.innerHTML = state.compareWorlds
+    .map((w, idx) => {
+      const color = COMPARE_COLORS[idx % COMPARE_COLORS.length];
+      return `
+        <span class="compare-chip" style="--chip-color: ${color}">
+          <i class="compare-dot"></i>
+          <span>${escapeHtml(formatWorldName(w))}</span>
+          <button type="button" class="watch-remove-btn" data-remove-compare="${escapeHtml(w)}" title="Usuń z porównania" aria-label="Usuń ${escapeHtml(formatWorldName(w))} z porównania">×</button>
+        </span>
+      `;
+    })
+    .join("");
+
+  if (clearBtn) {
+    clearBtn.classList.toggle("hidden", state.compareWorlds.length === 0);
+  }
+}
+
+function buildTrendDatasets(rows) {
+  const pointRadius = rows.length > 40 ? 0 : 3;
+
+  if (state.compareWorlds.length) {
+    return state.compareWorlds.map((w, idx) => {
+      const color = COMPARE_COLORS[idx % COMPARE_COLORS.length];
+      return {
+        label: formatWorldName(w),
+        data: rows.map((r) => {
+          const v = r.swiaty[w];
+          return typeof v === "number" ? v : null;
+        }),
+        borderColor: color,
+        backgroundColor: color,
+        fill: false,
+        borderWidth: 2,
+        tension: 0.22,
+        spanGaps: true,
+        pointRadius,
+        pointHoverRadius: 4,
+        pointBackgroundColor: color
+      };
+    });
+  }
+
+  return [
+    {
+      label: state.chartWorld === "__ALL__" ? "Suma graczy online" : formatWorldName(state.chartWorld),
+      data: rows.map((r) => getRowValueForChartWorld(r)),
+      borderColor: "#38bdf8",
+      backgroundColor: "rgba(56, 189, 248, 0.14)",
+      fill: true,
+      tension: 0.22,
+      spanGaps: true,
+      pointRadius: rows.length > 40 ? 1.5 : 3,
+      pointBackgroundColor: "#38bdf8"
+    }
+  ];
+}
+
 function renderTrendChart(mergedPop) {
   const ctx = document.getElementById("trendChart");
   const badge = document.getElementById("trendBadge");
   if (!ctx || typeof Chart === "undefined") return;
 
-  const labels = mergedPop.map((r) => r.data);
-  const values = mergedPop.map((r) => getRowValueForChartWorld(r));
+  const rows = filterByTrendRange(mergedPop);
+  const labels = rows.map((r) => r.data);
+  const datasets = buildTrendDatasets(rows);
+  const isCompare = state.compareWorlds.length > 0;
 
   if (badge) {
-    badge.textContent =
-      state.chartWorld === "__ALL__" ? "Suma zakresu" : formatWorldName(state.chartWorld);
+    if (isCompare) {
+      badge.textContent = `Porównanie (${state.compareWorlds.length})`;
+    } else {
+      badge.textContent =
+        state.chartWorld === "__ALL__" ? "Suma zakresu" : formatWorldName(state.chartWorld);
+    }
   }
 
   if (state.trendChart) {
@@ -528,25 +716,21 @@ function renderTrendChart(mergedPop) {
     type: "line",
     data: {
       labels,
-      datasets: [
-        {
-          label: "Graczy online",
-          data: values,
-          borderColor: "#38bdf8",
-          backgroundColor: "rgba(56, 189, 248, 0.14)",
-          fill: true,
-          tension: 0.22,
-          spanGaps: true,
-          pointRadius: labels.length > 40 ? 1.5 : 3,
-          pointBackgroundColor: "#38bdf8"
-        }
-      ]
+      datasets
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
       plugins: {
-        legend: { display: false }
+        legend: {
+          display: isCompare,
+          labels: {
+            color: "#f1f5f9",
+            boxWidth: 12,
+            font: { family: "IBM Plex Sans", weight: "600", size: 11 }
+          }
+        }
       },
       scales: {
         x: {
@@ -1003,6 +1187,50 @@ function buildLivePlayersHtml(matched) {
   return `<div class="players-list">${chips}</div>`;
 }
 
+/* Rozkład 6 profesji w przedziale */
+function buildProfBreakdownHtml(pStats, total) {
+  if (!total || !pStats) {
+    return '<span class="mob-lvl">-</span>';
+  }
+
+  const parts = PROF_ORDER.map((code) => {
+    const val = pStats[code] || 0;
+    return { code, name: PROFESJE[code], val, pct: (val / total) * 100 };
+  });
+  const best = parts.reduce((a, b) => (b.val > a.val ? b : a));
+
+  const segments = parts
+    .filter((p) => p.pct > 0)
+    .map(
+      (p) =>
+        `<span class="prof-seg prof-bg-${p.code}" style="width: ${p.pct.toFixed(2)}%" title="${escapeHtml(p.name)}: ${p.pct.toFixed(1)}%"></span>`
+    )
+    .join("");
+
+  const rows = [...parts]
+    .sort((a, b) => b.val - a.val)
+    .map(
+      (p) => `
+        <li>
+          <i class="swatch prof-bg-${p.code}"></i>
+          <span class="prof-${p.code}">${escapeHtml(p.name)}</span>
+          <span class="mono">${p.pct.toFixed(1)}%</span>
+        </li>
+      `
+    )
+    .join("");
+
+  return `
+    <details class="prof-details">
+      <summary title="Kliknij, aby zobaczyć dokładny rozkład profesji">
+        <span class="prof-bar" role="img" aria-label="Rozkład profesji, dominuje ${escapeHtml(best.name)} ${best.pct.toFixed(1)}%">${segments}</span>
+        <span class="prof-top"><span class="prof-${best.code}">${escapeHtml(best.name)}</span> <span class="mono">${best.pct.toFixed(1)}%</span></span>
+      </summary>
+      <ul class="prof-list">${rows}</ul>
+    </details>
+  `;
+}
+
 function toggleBracketCollapse(bKey) {
   if (state.collapsedBrackets.has(bKey)) {
     state.collapsedBrackets.delete(bKey);
@@ -1117,15 +1345,7 @@ function renderBracketsTable() {
       continue;
     }
 
-    let topProf = "-";
-    if (total > 0) {
-      const pStats = profByBracket[bKey];
-      const bestCode = Object.keys(PROFESJE).reduce((a, b) =>
-        (pStats[a] || 0) >= (pStats[b] || 0) ? a : b
-      );
-      const pct = (((pStats[bestCode] || 0) / total) * 100).toFixed(1);
-      topProf = `${PROFESJE[bestCode]} (${pct}%)`;
-    }
+    const profHtml = buildProfBreakdownHtml(profByBracket[bKey], total);
 
     const mobsTooltip = buildMobsTooltipHtml(minLvl, maxLvl);
     const liveCountHtml =
@@ -1142,10 +1362,10 @@ function renderBracketsTable() {
             <strong class="mono">${escapeHtml(bKey)}</strong>
             ${mobsTooltip}
           </div>
-          <div class="mobile-bracket-meta">Śr.: ${avg} · ${escapeHtml(topProf)}</div>
+          <div class="mobile-bracket-meta">Śr.: ${avg}${profHtml}</div>
         </td>
         <td class="col-hist-avg mono">${avg}</td>
-        <td class="col-hist-prof">${escapeHtml(topProf)}</td>
+        <td class="col-hist-prof">${profHtml}</td>
         <td>${liveCountHtml}</td>
         <td>${playersHtml}</td>
       </tr>
@@ -1187,6 +1407,9 @@ function renderChartsSection() {
   const mergedPop = getMergedPopulation();
   const scopedWorlds = getScopedWorlds(mergedPop);
   syncChartWorldSelect(scopedWorlds);
+  pruneCompareWorlds(scopedWorlds);
+  renderCompareControls(scopedWorlds);
+  syncTrendRangeSwitch();
   renderKPIs(mergedPop);
   renderRankingList(mergedPop);
   renderTrendChart(mergedPop);
@@ -1247,6 +1470,41 @@ async function init() {
   if (worldSelect) {
     worldSelect.addEventListener("change", (e) => {
       selectChartWorld(e.target.value);
+    });
+  }
+
+  const trendRangeSwitch = document.getElementById("trendRangeSwitch");
+  if (trendRangeSwitch) {
+    trendRangeSwitch.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-range]");
+      if (!btn || btn.dataset.range === state.trendRange) return;
+      state.trendRange = btn.dataset.range;
+      saveTrendRange(state.trendRange);
+      syncTrendRangeSwitch();
+      renderTrendChart(getMergedPopulation());
+    });
+  }
+
+  const compareWorldSelect = document.getElementById("compareWorldSelect");
+  if (compareWorldSelect) {
+    compareWorldSelect.addEventListener("change", (e) => {
+      addCompareWorld(e.target.value);
+    });
+  }
+
+  const compareChips = document.getElementById("compareChips");
+  if (compareChips) {
+    compareChips.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-remove-compare]");
+      if (btn) removeCompareWorld(btn.dataset.removeCompare);
+    });
+  }
+
+  const clearCompareBtn = document.getElementById("clearCompareBtn");
+  if (clearCompareBtn) {
+    clearCompareBtn.addEventListener("click", () => {
+      state.compareWorlds = [];
+      renderChartsSection();
     });
   }
 
@@ -1419,4 +1677,4 @@ async function init() {
   renderBracketsTable();
 }
 
-init();
+init();
