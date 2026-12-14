@@ -39,7 +39,11 @@ Dokument kontekstowy opisujący architekturę, dotychczasowe wdrożenia, struktu
    * Porównywarka (`state.compareWorlds`, maks. 3 światy) nakłada osobne linie z legendą; przy pierwszym dodaniu dołącza aktualnie wybrany świat wykresu.
    * Kolumna `Dominująca profesja` zastąpiona paskiem segmentowym 6 profesji (`--prof-w`..`--prof-m`) z rozwijanym (`<details>`) rozbiciem procentowym — działa też na telefonie w `mobile-bracket-meta`.
    * Naprawiono sklejanie starszych wpisów w formacie `{ "data": "RRRR-MM-DD", "godzina": "GG:MM" }` (funkcja `getRowDateKey()`), wysokość pola wyszukiwarki na telefonie i przypięto `Chart.js` do `@4`.
-7. **Skanowanie światów prywatnych i baza mobów:**
+7. **Etap 2 roadmapy (kalkulator mobów, synchronizacja Watchlisty):**
+   * Panel `Kiedy najluźniej na moba?` (`#mobPanelTitle`): wybór świata (`state.mobWorld`, domyślnie `__AUTO__` = świat tabeli albo wykresu) i moba z `state.moby` w grupach Elity II / Herosi / Kolosi / Tytani. `computeBracketHourly()` liczy średnią `suma` przedziału moba dla każdej godziny osobno w dni robocze i weekendy, a `pickQuietHours()` wybiera Top 3 (opcjonalnie bez godzin 00–07). Godziny z mniej niż 3 pomiarami mają etykietę „mało danych”. Obok jest wykres słupkowy 24h.
+   * Ograniczenie: kalkulator korzysta tylko z nieskompresowanych wpisów `historia_przedzialow*.json`, czyli z ostatnich ~30 dni. Starsze dane przedziałów są spłaszczane do `12:00` i pomijane.
+   * Watchlista ma przyciski `Eksportuj` / `Importuj`. Kod ma format `MW1:` + Base64(UTF-8 JSON tablicy nicków). Import przyjmuje też surowy JSON albo listę nicków oddzielonych przecinkami lub nowymi liniami i **scala** ją z istniejącą listą (bez duplikatów, maks. 500 nicków, 40 znaków na nick).
+8. **Skanowanie światów prywatnych i baza mobów:**
    * `config.py` ma funkcję `skanuj_i_zapisz_prywatne_swiaty()` (uruchamianą z CLI `main.py`), która wykrywa publicznie dostępne API światów prywatnych i dopisuje je do `data/swiaty_prywatne.json`. **Nie istnieje jeszcze** cotygodniowy workflow `scan_private.yml`, flaga `python config.py --scan` ani eksport `data/meta_swiaty.json` — klasyfikacja światów jest na razie zdublowana w `config.py` i na górze `app.js`.
    * Dodano `update_moby.py` parsujący wątki Ekipy Garmory z forum Margonem do `data/moby.json` (z responsywnymi tooltipami mobów przypisanymi do przedziałów poziomowych w tabeli).
 
@@ -190,7 +194,7 @@ Docelowo generowany przez `config.py` (`eksportuj_meta_swiaty()`):
   3. Zastąpić tekstową kolumnę `Dominująca profesja` w `renderBracketsTable()` komponentem wizualnym (pasek segmentowy 6 profesji w kolorach `--prof-w`..`--prof-m` + tooltip z dokładnymi wartościami procentowymi).
 * **Kryterium ukończenia:** Płynne przełączanie zakresu 7/30 dni, czytelne nakładanie się do 3 linii na wykresie głównym i widoczny udział wszystkich 6 profesji w każdym przedziale (również na ekranach mobilnych).
 
-### Etap 2: Kalkulator „Kiedy najluźniej na moba” i synchronizacja Watchlisty
+### Etap 2: Kalkulator „Kiedy najluźniej na moba” i synchronizacja Watchlisty — ✅ ZROBIONE
 * **Pliki do modyfikacji:** `index.html`, `style.css`, `app.js`.
 * **Zakres prac:**
   1. Dodać panel/sekcję wyboru moba z `state.moby` (pogrupowaną na *Elity II*, *Herosi*, *Kolosi*, *Tytani*).

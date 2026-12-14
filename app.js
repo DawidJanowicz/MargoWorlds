@@ -32,6 +32,9 @@ const TREND_RANGES = { "7d": 7, "30d": 30, all: null };
 const COMPARE_MAX_WORLDS = 3;
 const COMPARE_COLORS = ["#38bdf8", "#fbbf24", "#c084fc"];
 const PROF_ORDER = ["w", "p", "b", "h", "t", "m"];
+const WATCHLIST_CODE_PREFIX = "MW1:";
+const MOB_QUIET_TOP = 3;
+const MOB_MIN_SAMPLES_PER_HOUR = 3;
 
 function loadTrendRange() {
   try {
@@ -119,7 +122,11 @@ const state = {
   liveLoading: false,
   liveError: null,
   trendChart: null,
-  activityChart: null
+  activityChart: null,
+  mobWorld: "__AUTO__",
+  mobKey: "",
+  mobSkipNight: true,
+  mobChart: null
 };
 
 async function fetchJsonSafe(path, fallback) {
@@ -1057,6 +1064,374 @@ function jumpToBracket(bKey) {
   }, 2200);
 }
 
+/* Eksport / import Watchlisty (PC <-> telefon) */
+function encodeWatchlistCode(nicks) {
+  const json = JSON.stringify(nicks);
+  const bytes = new TextEncoder().encode(json);
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return WATCHLIST_CODE_PREFIX + btoa(binary);
+}
+
+// Przyjmuje: kod "MW1:...", tablicę JSON albo zwykłą listę nicków (przecinki / spacje / nowe linie)
+function decodeWatchlistInput(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return [];
+
+  if (text.startsWith(WATCHLIST_CODE_PREFIX)) {
+    const b64 = text.slice(WATCHLIST_CODE_PREFIX.length).replace(/\s+/g, "");
+    const binary = atob(b64);
+    const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    if (!Array.isArray(parsed)) throw new Error("Kod nie zawiera listy nicków.");
+    return parsed.map((n) => String(n || "").trim()).filter(Boolean);
+  }
+
+  if (text.startsWith("[")) {
+    const parsed = JSON.parse(text);
+    if (!Array.isArray(parsed)) throw new Error("JSON musi być tablicą nicków.");
+    return parsed.map((n) => String(n || "").trim()).filter(Boolean);
+  }
+
+  return text
+    .split(/[\n,;]+/)
+    .map((n) => n.trim())
+    .filter(Boolean);
+}
+
+function setWatchlistSyncStatus(message, isError) {
+  const el = document.getElementById("watchlistSyncStatus");
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle("is-error", Boolean(isError));
+  el.classList.toggle("hidden", !message);
+}
+
+function openWatchlistSyncPanel(mode) {
+  const panel = document.getElementById("watchlistSyncPanel");
+  const textarea = document.getElementById("watchlistSyncText");
+  const applyBtn = document.getElementById("watchlistImportApplyBtn");
+  if (!panel || !textarea || !applyBtn) return;
+
+  panel.classList.remove("hidden");
+  panel.dataset.mode = mode;
+  setWatchlistSyncStatus("", false);
+
+  if (mode === "export") {
+    const nicks = Array.from(state.watchlist.values());
+    if (!nicks.length) {
+      textarea.value = "";
+      applyBtn.classList.add("hidden");
+      setWatchlistSyncStatus("Lista obserwowanych jest pusta — nie ma czego eksportować.", true);
+      return;
+    }
+    const code = encodeWatchlistCode(nicks);
+    textarea.value = code;
+    textarea.readOnly = true;
+    applyBtn.classList.add("hidden");
+    textarea.select();
+
+    const done = () => setWatchlistSyncStatus(`Skopiowano kod (${nicks.length} nick.) — wklej go na drugim urządzeniu przez „Importuj”.`, false);
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(code).then(done, () =>
+        setWatchlistSyncStatus("Skopiuj kod ręcznie (przeglądarka zablokowała schowek).", false)
+      );
+    } else {
+      setWatchlistSyncStatus("Skopiuj kod ręcznie (schowek dostępny tylko przez HTTPS).", false);
+    }
+  } else {
+    textarea.value = "";
+    textarea.readOnly = false;
+    textarea.placeholder = "Wklej kod MW1:... albo listę nicków oddzielonych przecinkami";
+    applyBtn.classList.remove("hidden");
+    textarea.focus();
+  }
+}
+
+function closeWatchlistSyncPanel() {
+  const panel = document.getElementById("watchlistSyncPanel");
+  if (panel) panel.classList.add("hidden");
+}
+
+function applyWatchlistImport() {
+  const textarea = document.getElementById("watchlistSyncText");
+  if (!textarea) return;
+
+  let nicks;
+  try {
+    nicks = decodeWatchlistInput(textarea.value);
+  } catch {
+    setWatchlistSyncStatus("Nie udało się odczytać kodu. Upewnij się, że wkleiłeś go w całości.", true);
+    return;
+  }
+
+  if (!nicks.length) {
+    setWatchlistSyncStatus("Nie znaleziono żadnych nicków do zaimportowania.", true);
+    return;
+  }
+
+  let added = 0;
+  for (const nick of nicks.slice(0, 500)) {
+    const clean = nick.slice(0, 40);
+    const key = clean.toLowerCase();
+    if (!state.watchlist.has(key)) {
+      state.watchlist.set(key, clean);
+      added += 1;
+    }
+  }
+
+  saveWatchlist(state.watchlist);
+  renderWatchlistBar();
+  renderBracketsTable();
+  textarea.value = "";
+  setWatchlistSyncStatus(
+    added
+      ? `Dodano ${added} now${added === 1 ? "y nick" : "e nicki"} (pominięto ${nicks.length - added} już zapisanych).`
+      : "Wszystkie nicki z kodu były już na liście.",
+    false
+  );
+}
+
+/* Kalkulator „Kiedy najluźniej na moba” */
+function getAllMobs() {
+  const list = [];
+  for (const cat of KATEGORIE_MOBOW) {
+    const mobs = Array.isArray(state.moby[cat.klucz]) ? state.moby[cat.klucz] : [];
+    mobs.forEach((m, idx) => {
+      if (m && typeof m.poziom === "number" && m.nazwa) {
+        list.push({ key: `${cat.klucz}:${idx}`, cat, nazwa: m.nazwa, poziom: m.poziom });
+      }
+    });
+  }
+  return list;
+}
+
+function getBracketWorlds() {
+  const set = new Set();
+  for (const arr of [state.bracketsPublic, state.bracketsPrivate]) {
+    if (!Array.isArray(arr)) continue;
+    for (const row of arr) {
+      if (row && row.swiaty) Object.keys(row.swiaty).forEach((w) => set.add(w));
+    }
+  }
+  return Array.from(set).sort((a, b) => a.localeCompare(b));
+}
+
+function getEffectiveMobWorld() {
+  if (state.mobWorld !== "__AUTO__") return state.mobWorld;
+  if (state.bracketsWorld !== "__ALL__") return state.bracketsWorld;
+  if (state.chartWorld !== "__ALL__") return state.chartWorld;
+  return null;
+}
+
+function populateMobControls() {
+  const worldSelect = document.getElementById("mobWorldSelect");
+  const mobSelect = document.getElementById("mobSelect");
+  if (!worldSelect || !mobSelect) return;
+
+  worldSelect.innerHTML = '<option value="__AUTO__">Świat z tabeli / wykresu</option>';
+  for (const w of getBracketWorlds()) {
+    const opt = document.createElement("option");
+    opt.value = w;
+    opt.textContent = formatWorldName(w);
+    worldSelect.appendChild(opt);
+  }
+  worldSelect.value = state.mobWorld;
+
+  const mobs = getAllMobs();
+  mobSelect.innerHTML = '<option value="">Wybierz moba...</option>';
+  for (const cat of KATEGORIE_MOBOW) {
+    const group = document.createElement("optgroup");
+    group.label = cat.nazwa;
+    mobs
+      .filter((m) => m.cat.klucz === cat.klucz)
+      .sort((a, b) => a.poziom - b.poziom || a.nazwa.localeCompare(b.nazwa))
+      .forEach((m) => {
+        const opt = document.createElement("option");
+        opt.value = m.key;
+        opt.textContent = `${m.nazwa} (${m.poziom} lvl)`;
+        group.appendChild(opt);
+      });
+    if (group.children.length) mobSelect.appendChild(group);
+  }
+  mobSelect.value = state.mobKey;
+}
+
+function computeBracketHourly(world, bKey) {
+  const wdSum = new Array(24).fill(0);
+  const wdCnt = new Array(24).fill(0);
+  const weSum = new Array(24).fill(0);
+  const weCnt = new Array(24).fill(0);
+
+  for (const arr of [state.bracketsPublic, state.bracketsPrivate]) {
+    if (!Array.isArray(arr)) continue;
+    for (const row of arr) {
+      if (!row || !row.swiaty || isCompactedRow(row)) continue;
+      const worldData = row.swiaty[world];
+      if (!worldData || typeof worldData !== "object") continue;
+      const hour = extractHour(getRowDateKey(row));
+      if (hour === null || hour < 0 || hour > 23) continue;
+
+      const slot = worldData[bKey];
+      const val = slot && typeof slot.suma === "number" ? slot.suma : 0;
+      if (row.czy_weekend) {
+        weSum[hour] += val;
+        weCnt[hour] += 1;
+      } else {
+        wdSum[hour] += val;
+        wdCnt[hour] += 1;
+      }
+    }
+  }
+
+  const toAvg = (sum, cnt) => sum.map((s, h) => (cnt[h] > 0 ? Math.round((s / cnt[h]) * 10) / 10 : null));
+  return {
+    weekday: toAvg(wdSum, wdCnt),
+    weekend: toAvg(weSum, weCnt),
+    weekdayCnt: wdCnt,
+    weekendCnt: weCnt
+  };
+}
+
+function pickQuietHours(avgs, counts) {
+  const candidates = [];
+  for (let h = 0; h < 24; h += 1) {
+    if (avgs[h] === null) continue;
+    if (state.mobSkipNight && h < 8) continue;
+    candidates.push({ hour: h, avg: avgs[h], samples: counts[h] });
+  }
+  candidates.sort((a, b) => a.avg - b.avg || a.hour - b.hour);
+  return candidates.slice(0, MOB_QUIET_TOP);
+}
+
+function buildQuietListHtml(title, items, cssClass) {
+  if (!items.length) {
+    return `
+      <div class="mob-quiet-col">
+        <h3 class="${cssClass}">${title}</h3>
+        <p class="mob-lvl">Brak pomiarów dla tego typu dnia.</p>
+      </div>
+    `;
+  }
+  const rows = items
+    .map((it, idx) => {
+      const lowData = it.samples < MOB_MIN_SAMPLES_PER_HOUR;
+      return `
+        <li>
+          <span class="quiet-rank">${idx + 1}.</span>
+          <strong class="mono">${String(it.hour).padStart(2, "0")}:00</strong>
+          <span class="quiet-val mono">${it.avg.toFixed(1)} graczy</span>
+          ${lowData ? `<span class="quiet-warn" title="Tylko ${it.samples} pomiar(y) o tej godzinie">mało danych</span>` : ""}
+        </li>
+      `;
+    })
+    .join("");
+  return `
+    <div class="mob-quiet-col">
+      <h3 class="${cssClass}">${title}</h3>
+      <ol class="quiet-list">${rows}</ol>
+    </div>
+  `;
+}
+
+function renderMobCalculator() {
+  const result = document.getElementById("mobResult");
+  const chartWrap = document.getElementById("mobChartWrap");
+  const ctx = document.getElementById("mobChart");
+  if (!result || !chartWrap) return;
+
+  const destroyChart = () => {
+    if (state.mobChart) {
+      state.mobChart.destroy();
+      state.mobChart = null;
+    }
+  };
+
+  const world = getEffectiveMobWorld();
+  const mob = getAllMobs().find((m) => m.key === state.mobKey) || null;
+
+  if (!world || !mob) {
+    destroyChart();
+    chartWrap.classList.add("hidden");
+    result.innerHTML = `<p class="empty-cell">${
+      !world
+        ? "Wybierz świat (tutaj, w tabeli przedziałów albo na wykresie) oraz moba z listy."
+        : "Wybierz moba z listy, aby zobaczyć najluźniejsze godziny."
+    }</p>`;
+    return;
+  }
+
+  const bKey = getBracketKeyForLevel(mob.poziom);
+  const hourly = computeBracketHourly(world, bKey);
+  const totalSamples =
+    hourly.weekdayCnt.reduce((a, b) => a + b, 0) + hourly.weekendCnt.reduce((a, b) => a + b, 0);
+
+  if (!totalSamples) {
+    destroyChart();
+    chartWrap.classList.add("hidden");
+    result.innerHTML = `<p class="empty-cell">Brak zapisanych danych przedziałów dla świata ${escapeHtml(formatWorldName(world))}.</p>`;
+    return;
+  }
+
+  const quietWd = pickQuietHours(hourly.weekday, hourly.weekdayCnt);
+  const quietWe = pickQuietHours(hourly.weekend, hourly.weekendCnt);
+
+  result.innerHTML = `
+    <p class="mob-summary">
+      <span class="${mob.cat.klasa}">${escapeHtml(mob.nazwa)}</span>
+      <span class="mob-lvl">(${mob.poziom} lvl, ${escapeHtml(mob.cat.nazwa)})</span>
+      → przedział <strong class="mono">${escapeHtml(bKey)}</strong>
+      na świecie <strong>${escapeHtml(formatWorldName(world))}</strong>
+      <span class="mob-lvl">· ${totalSamples} pomiarów z ostatnich 30 dni</span>
+    </p>
+    <div class="mob-quiet-grid">
+      ${buildQuietListHtml("Dni robocze", quietWd, "quiet-wd")}
+      ${buildQuietListHtml("Weekendy", quietWe, "quiet-we")}
+    </div>
+  `;
+
+  chartWrap.classList.remove("hidden");
+  if (!ctx || typeof Chart === "undefined") return;
+  destroyChart();
+
+  const labels = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
+  state.mobChart = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        { label: "Dni robocze", data: hourly.weekday, backgroundColor: "#38bdf8", borderRadius: 3 },
+        { label: "Weekendy", data: hourly.weekend, backgroundColor: "#fbbf24", borderRadius: 3 }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          labels: { color: "#f1f5f9", font: { family: "IBM Plex Sans", weight: "600", size: 11 } }
+        },
+        tooltip: {
+          callbacks: {
+            label: (item) => `${item.dataset.label}: ${item.raw === null ? "brak danych" : `${item.raw} graczy w ${bKey}`}`
+          }
+        }
+      },
+      scales: {
+        x: {
+          ticks: { color: "#94a3b8", maxTicksLimit: 12, font: { family: "IBM Plex Mono", size: 10 } },
+          grid: { color: "rgba(51, 65, 85, 0.35)" }
+        },
+        y: {
+          beginAtZero: true,
+          ticks: { color: "#94a3b8", font: { family: "IBM Plex Mono", size: 10 } },
+          grid: { color: "rgba(51, 65, 85, 0.45)" }
+        }
+      }
+    }
+  });
+}
+
 /* Mobs tooltip */
 function buildMobsTooltipHtml(minLvl, maxLvl) {
   const groups = [];
@@ -1393,6 +1768,7 @@ function renderBracketsTable() {
 function selectChartWorld(world) {
   state.chartWorld = world;
   renderChartsSection();
+  if (state.mobWorld === "__AUTO__") renderMobCalculator();
 }
 
 function selectBracketsWorld(world) {
@@ -1401,6 +1777,7 @@ function selectBracketsWorld(world) {
   if (bottomSelect) bottomSelect.value = world;
   renderChartsSection();
   fetchLivePlayers(world, false);
+  if (state.mobWorld === "__AUTO__") renderMobCalculator();
 }
 
 function renderChartsSection() {
@@ -1604,6 +1981,47 @@ async function init() {
     });
   }
 
+  const watchlistExportBtn = document.getElementById("watchlistExportBtn");
+  if (watchlistExportBtn) {
+    watchlistExportBtn.addEventListener("click", () => openWatchlistSyncPanel("export"));
+  }
+  const watchlistImportBtn = document.getElementById("watchlistImportBtn");
+  if (watchlistImportBtn) {
+    watchlistImportBtn.addEventListener("click", () => openWatchlistSyncPanel("import"));
+  }
+  const watchlistImportApplyBtn = document.getElementById("watchlistImportApplyBtn");
+  if (watchlistImportApplyBtn) {
+    watchlistImportApplyBtn.addEventListener("click", applyWatchlistImport);
+  }
+  const watchlistSyncCloseBtn = document.getElementById("watchlistSyncCloseBtn");
+  if (watchlistSyncCloseBtn) {
+    watchlistSyncCloseBtn.addEventListener("click", closeWatchlistSyncPanel);
+  }
+
+  /* Mob calculator events */
+  const mobWorldSelect = document.getElementById("mobWorldSelect");
+  if (mobWorldSelect) {
+    mobWorldSelect.addEventListener("change", (e) => {
+      state.mobWorld = e.target.value;
+      renderMobCalculator();
+    });
+  }
+  const mobSelect = document.getElementById("mobSelect");
+  if (mobSelect) {
+    mobSelect.addEventListener("change", (e) => {
+      state.mobKey = e.target.value;
+      renderMobCalculator();
+    });
+  }
+  const mobSkipNight = document.getElementById("mobSkipNight");
+  if (mobSkipNight) {
+    mobSkipNight.checked = state.mobSkipNight;
+    mobSkipNight.addEventListener("change", (e) => {
+      state.mobSkipNight = e.target.checked;
+      renderMobCalculator();
+    });
+  }
+
   /* Live Search events */
   const livePlayerSearch = document.getElementById("livePlayerSearch");
   const clearLiveSearchBtn = document.getElementById("clearLiveSearchBtn");
@@ -1672,9 +2090,11 @@ async function init() {
     }
   });
 
+  populateMobControls();
   renderChartsSection();
   renderWatchlistBar();
   renderBracketsTable();
+  renderMobCalculator();
 }
 
-init();
+init();

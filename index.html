@@ -131,6 +131,33 @@
       </div>
     </section>
 
+    <section class="panel mob-panel" aria-labelledby="mobPanelTitle">
+      <div class="panel-header">
+        <div>
+          <h2 id="mobPanelTitle">Kiedy najluźniej na moba?</h2>
+          <p class="panel-hint">Średnia liczba graczy w przedziale poziomowym moba, osobno dla dni roboczych i weekendów.</p>
+        </div>
+        <div class="table-controls">
+          <select id="mobWorldSelect" aria-label="Świat kalkulatora mobów">
+            <option value="__AUTO__">Świat z tabeli / wykresu</option>
+          </select>
+          <select id="mobSelect" aria-label="Wybierz moba">
+            <option value="">Wybierz moba...</option>
+          </select>
+          <label class="check-label">
+            <input type="checkbox" id="mobSkipNight" checked>
+            Pomiń noc (00–07)
+          </label>
+        </div>
+      </div>
+      <div class="mob-calc-body">
+        <div id="mobResult" class="mob-result"></div>
+        <div id="mobChartWrap" class="chart-wrap chart-wrap-compact hidden">
+          <canvas id="mobChart"></canvas>
+        </div>
+      </div>
+    </section>
+
     <section class="panel table-panel">
       <div class="panel-header">
         <div>
@@ -166,7 +193,17 @@
               aria-label="Dodaj nick do listy obserwowanych"
             >
             <button type="submit" class="btn-outline">Dodaj</button>
+            <button type="button" id="watchlistExportBtn" class="btn-ghost" title="Skopiuj listę jako kod do przeniesienia na inne urządzenie">Eksportuj</button>
+            <button type="button" id="watchlistImportBtn" class="btn-ghost" title="Wklej kod z innego urządzenia">Importuj</button>
           </form>
+        </div>
+        <div id="watchlistSyncPanel" class="watchlist-sync hidden">
+          <textarea id="watchlistSyncText" class="text-input" rows="3" spellcheck="false" aria-label="Kod listy obserwowanych"></textarea>
+          <div class="watchlist-sync-actions">
+            <span id="watchlistSyncStatus" class="sync-status hidden" role="status"></span>
+            <button type="button" id="watchlistImportApplyBtn" class="btn-outline hidden">Wczytaj i scal</button>
+            <button type="button" id="watchlistSyncCloseBtn" class="btn-ghost">Zamknij</button>
+          </div>
         </div>
         <div id="watchlistChips" class="watchlist-chips"></div>
       </div>
@@ -228,4 +265,4 @@
 
   <script src="app.js"></script>
 </body>
-</html>
+</html>
