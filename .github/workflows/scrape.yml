@@ -28,6 +28,11 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Uruchomienie skryptu zbierającego
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_ALERT_PROG_PROC: ${{ vars.DISCORD_ALERT_PROG_PROC }}
+          DISCORD_ALERT_MIN_WZROST: ${{ vars.DISCORD_ALERT_MIN_WZROST }}
+          DISCORD_ALERT_SWIATY: ${{ vars.DISCORD_ALERT_SWIATY }}
         run: python collector.py
         
       - name: Kompresja starszych wpisów
