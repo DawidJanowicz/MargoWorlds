@@ -6,13 +6,14 @@ Narzędzie napisane w Pythonie oraz webowy dashboard do sprawdzania aktywności 
 
 ## Główne funkcje
 
-- **Dashboard WWW (GitHub Pages):** Interaktywny widok z filtrowaniem (`Wszystkie / Publiczne / Prywatne`), rozwijanym i sortowanym rankingiem światów z kolorystyką typów serwerów oraz oznaczeniem `Luvia*` dla najnowszego świata publicznego, wykresem populacji w czasie, rozkładem aktywności według godzin i dni roboczych/weekendów (z wyznaczaniem godziny szczytu i najcichszej godziny) oraz niezależnym wyborem świata dla tabeli przedziałów poziomowych i podglądu graczy online na żywo.
-- **Podgląd na żywo w CLI z filtrowaniem zakresu:** Jednoczesne sprawdzanie liczby zalogowanych graczy dla wszystkich serwerów naraz albo z podziałem na **Wszystkie / Publiczne (21) / Prywatne (11 domyślnych + własne)**.
+- **Dashboard WWW (GitHub Pages):** Interaktywny widok z filtrowaniem (`Wszystkie / Publiczne / Prywatne`), rozwijanym i sortowanym rankingiem światów z kolorystyką typów serwerów oraz oznaczeniem `Luvia*` dla najnowszego świata publicznego, wykresem populacji w czasie, rozkładem aktywności według godzin i dni roboczych/weekendów (z wyznaczaniem godziny szczytu i najcichszej godziny) oraz niezależnym wyborem świata dla tabeli przedziałów poziomowych i podglądu graczy online na żywo. Wykres populacji ma filtr **7 dni / 30 dni / Wszystko** i tryb **porównania do 3 światów**, tabela pokazuje **pasek udziału wszystkich 6 profesji**, a panel **„Kiedy najluźniej na moba?”** wskazuje najcichsze godziny w przedziale wybranego Herosa, Kolosa, Tytana lub Elity II. Listę obserwowanych graczy można **eksportować i importować kodem** między komputerem a telefonem.
+- **Podgląd na żywo w CLI z filtrowaniem zakresu:** Jednoczesne sprawdzanie liczby zalogowanych graczy dla wszystkich serwerów naraz albo z podziałem na **Wszystkie / Publiczne (22) / Prywatne (11 domyślnych + własne)**.
 - **Analiza przedziałów poziomowych, profesji i przeciwników:** Po podaniu zakresu poziomów (np. `80-93`) program zlicza postacie online w tym przedziale wraz z podziałem na profesje dla jednego świata lub porównuje wszystkie serwery z wybranego zakresu. Dodatkowo wyświetla dopasowane z lokalnej bazy kategorie przeciwników (**Elity II**, **Herosi**, **Kolosi**, **Tytani**) oraz pozwala wyświetlić pełną listę postaci online w przedziale (nick, poziom, profesja).
 - **Lokalna baza przeciwników (`update_moby.py`):** Wbudowana opcja w menu głównym (opcja **7**) pobiera i parsuje posty Ekipy Garmory z oficjalnych wątków na forum Margonem, zapisując aktualne listy Elit II, Herosów, Kolosów i Tytanów do `data/moby.json`.
 - **Obsługa światów prywatnych:** Wbudowane menu pozwala dopisywać własne światy prywatne (z automatycznym testem dostępności API) oraz skanować listę znanych serwerów prywatnych.
-- **Automatyczne zbieranie i kompresja historii:** Harmonogram GitHub Actions co 2 godziny zapisuje stan zaludnienia oraz rozkład przedziałów i profesji w czasie polskim (`Europe/Warsaw`), osobno dla światów publicznych i prywatnych, a `compact_data.py` dba o utrzymanie rozsądnego rozmiaru plików JSON.
+- **Automatyczne zbieranie i kompresja historii:** Harmonogram GitHub Actions co godzinę zapisuje stan zaludnienia oraz rozkład przedziałów i profesji w czasie polskim (`Europe/Warsaw`), osobno dla światów publicznych i prywatnych, a `compact_data.py` dba o utrzymanie rozsądnego rozmiaru plików JSON.
 - **Stabilne pobieranie danych:** Wspólna sesja HTTP (`requests.Session`), ograniczenie jednoczesnych zapytań oraz automatyczne ponawianie prób chronią statystyki przed losowymi błędami połączenia i zapisują `null` zamiast `0`, gdy API danego świata nie odpowiada.
+- **Alerty na Discorda (opcjonalne):** Po ustawieniu sekretu `DISCORD_WEBHOOK_URL` `collector.py` wysyła komunikat, gdy na świecie nagle przybywa graczy (event, najazd) albo gdy w pomiarach pojawia się nowy świat.
 - **Gotowość pod analizę danych (`AI_CONTEXT.md`):** Repozytorium zawiera plik z opisem struktury JSON oraz podziałem światów, który ułatwia wrzucenie zebranych danych do zewnętrznego narzędzia analitycznego lub modelu językowego.
 
 ## Struktura projektu
@@ -21,7 +22,7 @@ Narzędzie napisane w Pythonie oraz webowy dashboard do sprawdzania aktywności 
 MargoWorlds/
 ├── .github/
 │   └── workflows/
-│       └── scrape.yml                        # Automatyczne zbieranie danych co 2h przez GitHub Actions
+│       └── scrape.yml                        # Automatyczne zbieranie danych co 1h przez GitHub Actions
 ├── data/
 │   ├── historia_populacji.json               # Historia zaludnienia światów publicznych
 │   ├── historia_przedzialow.json             # Historia przedziałów i profesji (światy publiczne)
@@ -79,12 +80,24 @@ MargoWorlds/
 
 ## Światy prywatne
 
-Projekt domyślnie obsługuje **21 oficjalnych światów publicznych** oraz **11 zweryfikowanych światów prywatnych**, których statystyki są publicznie wystawiane przez API gry.
+Projekt domyślnie obsługuje **22 oficjalne światy publiczne** oraz **11 zweryfikowanych światów prywatnych**, których statystyki są publicznie wystawiane przez API gry.
 
 Jeśli grasz na innym świecie prywatnym i chcesz dodać go lokalnie u siebie:
 1. Uruchom `python main.py` i wybierz opcję **6 (Zarządzaj światami prywatnymi)**.
 2. Wybierz dodanie nowego świata i wpisz jego nazwę małymi literami. Program sam sprawdzi, czy endpoint `https://staticinfo.margonem.pl/online/nazwa_swiata.json` odpowiada poprawną listą graczy, a następnie zapisze go w lokalnym pliku `data/swiaty_prywatne.json` (ignorowanym przez Gita).
 3. Możesz też użyć wbudowanego skanera w tym samym menu, aby automatycznie przeszukać listę znanych światów prywatnych.
+
+## Powiadomienia Discord (opcjonalne)
+
+1. Na swoim serwerze Discord: **Ustawienia kanału → Integracje → Webhooki → Nowy webhook** i skopiuj jego adres URL.
+2. W repozytorium na GitHubie: **Settings → Secrets and variables → Actions → New repository secret**, nazwa `DISCORD_WEBHOOK_URL`, wartość: skopiowany adres.
+3. (Opcjonalnie) w zakładce **Variables** tej samej strony możesz zmienić progi:
+   - `DISCORD_ALERT_PROG_PROC` — minimalny wzrost w % względem średniej z 6 ostatnich pomiarów (domyślnie `50`),
+   - `DISCORD_ALERT_MIN_WZROST` — minimalny wzrost liczby graczy (domyślnie `50`),
+   - `DISCORD_ALERT_SWIATY` — lista obserwowanych światów po przecinku, np. `aldous,nerthus,zorza` (domyślnie wszystkie).
+4. Test lokalny: `set DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...` (Windows cmd) lub `export ...` (Linux/macOS), potem `python collector.py --test-discord`.
+
+Bez ustawionego sekretu workflow działa jak dotąd — alerty są po prostu wyłączone. Alert o skoku wysyłany jest tylko raz, na początku wzrostu, a nie co godzinę, dopóki trwa event. Światy, na których średnio gra mniej niż 20 osób, są pomijane.
 
 ## Analiza danych z wykorzystaniem AI
 

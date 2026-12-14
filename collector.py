@@ -6,6 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import requests
+
 from config import (
     BAZOWE_SWIATY_INFO,
     PROFESJE,
@@ -35,6 +37,159 @@ def zapisz_json(sciezka, dane):
     os.makedirs(os.path.dirname(sciezka), exist_ok=True)
     with open(sciezka, "w", encoding="utf-8") as f:
         json.dump(dane, f, ensure_ascii=False, indent=2)
+
+
+# ---------------------------------------------------------------------------
+# Powiadomienia Discord (opcjonalne — działają tylko, gdy ustawiono sekret)
+# ---------------------------------------------------------------------------
+ALERT_PROBKI_BAZOWE = 6          # ile ostatnich pomiarów tworzy średnią odniesienia
+ALERT_MIN_PROBKI = 3             # minimum pomiarów, żeby w ogóle oceniać skok
+ALERT_MIN_SREDNIA = 20           # ignoruj światy, na których zwykle gra < 20 osób
+ALERT_MAKS_POL = 10              # maks. światów w jednym komunikacie
+
+
+def _env_int(nazwa, domyslna):
+    try:
+        return int(os.environ.get(nazwa, "").strip() or domyslna)
+    except ValueError:
+        return domyslna
+
+
+def _env_lista(nazwa):
+    surowe = os.environ.get(nazwa, "")
+    return {x.strip().lower() for x in surowe.split(",") if x.strip()}
+
+
+def _czy_skok(wartosc, poprzednie, prog_proc, min_wzrost):
+    """Zwraca (True, srednia) jeśli wartość jest wyraźnie wyższa od średniej z poprzednich pomiarów."""
+    liczby = [v for v in poprzednie if isinstance(v, (int, float))]
+    if not isinstance(wartosc, (int, float)) or len(liczby) < ALERT_MIN_PROBKI:
+        return False, None
+    srednia = sum(liczby) / len(liczby)
+    if srednia < ALERT_MIN_SREDNIA:
+        return False, srednia
+    wzrost = wartosc - srednia
+    return (wzrost >= min_wzrost and wartosc >= srednia * (1 + prog_proc / 100)), srednia
+
+
+def wykryj_anomalie(historia, nowe_wartosci, prog_proc=50, min_wzrost=50, tylko_swiaty=None):
+    """
+    Porównuje nową migawkę z historią populacji.
+
+    Zwraca słownik:
+      - "skoki": lista (swiat, wartosc, srednia) dla gwałtownych wzrostów,
+      - "nowe_swiaty": lista światów, których nigdy wcześniej nie było w historii.
+
+    Alert o skoku jest wysyłany tylko na „zboczu narastającym”: jeśli poprzedni
+    pomiar też był już skokiem, nie wysyłamy go drugi raz co godzinę.
+    """
+    wpisy = [
+        w for w in historia
+        if isinstance(w, dict) and not w.get("skompresowane") and isinstance(w.get("swiaty"), dict)
+    ]
+    wynik = {"skoki": [], "nowe_swiaty": []}
+    if not wpisy:
+        return wynik
+
+    # Świat jest „nowy” tylko, jeśli nie pojawił się nigdy wcześniej w historii
+    # (odporne na sytuację, gdy ostatni pomiar zapisał się tylko w jednym pliku).
+    znane = set()
+    for w in historia:
+        if isinstance(w, dict) and isinstance(w.get("swiaty"), dict):
+            znane.update(w["swiaty"].keys())
+    wynik["nowe_swiaty"] = sorted(
+        s for s, v in nowe_wartosci.items()
+        if s not in znane and isinstance(v, int)
+    )
+
+    for swiat, wartosc in nowe_wartosci.items():
+        if tylko_swiaty and swiat.lower() not in tylko_swiaty:
+            continue
+
+        seria = [w["swiaty"].get(swiat) for w in wpisy]
+        bazowe = seria[-ALERT_PROBKI_BAZOWE:]
+        jest_skok, srednia = _czy_skok(wartosc, bazowe, prog_proc, min_wzrost)
+        if not jest_skok:
+            continue
+
+        # Zbocze narastające: czy ostatni zapisany pomiar był już skokiem?
+        poprzednia_wartosc = seria[-1]
+        bazowe_poprzednie = seria[-ALERT_PROBKI_BAZOWE - 1:-1]
+        byl_skok, _ = _czy_skok(poprzednia_wartosc, bazowe_poprzednie, prog_proc, min_wzrost)
+        if byl_skok:
+            continue
+
+        wynik["skoki"].append((swiat, int(wartosc), round(srednia, 1)))
+
+    wynik["skoki"].sort(key=lambda x: (x[1] - x[2]), reverse=True)
+    return wynik
+
+
+def wyslij_powiadomienie_discord(tytul, opis, pola=None, kolor=0x38BDF8, webhook_url=None):
+    """
+    Wysyła komunikat Embed na Discorda. Nigdy nie przerywa zbierania danych:
+    przy braku sekretu lub błędzie sieci tylko wypisuje informację w logu.
+    """
+    url = (webhook_url or os.environ.get("DISCORD_WEBHOOK_URL", "")).strip()
+    if not url:
+        return False
+
+    embed = {
+        "title": tytul[:256],
+        "description": opis[:4000],
+        "color": kolor,
+        "footer": {"text": "MargoWorlds"},
+        "timestamp": datetime.now(ZoneInfo("UTC")).isoformat(),
+    }
+    if pola:
+        embed["fields"] = [
+            {"name": str(n)[:256], "value": str(v)[:1024], "inline": True}
+            for n, v in pola[:25]
+        ]
+
+    try:
+        odp = requests.post(
+            url,
+            json={"username": "MargoWorlds", "embeds": [embed]},
+            timeout=10,
+        )
+        if odp.status_code >= 300:
+            # Nie wypisujemy adresu webhooka — to sekret.
+            print(f"[Discord] Odrzucono komunikat (HTTP {odp.status_code}).")
+            return False
+        return True
+    except requests.RequestException as e:
+        print(f"[Discord] Błąd wysyłania: {type(e).__name__}")
+        return False
+
+
+def powiadom_o_anomaliach(anomalie, znacznik_czasu):
+    if not os.environ.get("DISCORD_WEBHOOK_URL", "").strip():
+        return
+
+    if anomalie["nowe_swiaty"]:
+        lista = ", ".join(s.capitalize() for s in anomalie["nowe_swiaty"])
+        wyslij_powiadomienie_discord(
+            "🌍 Nowy świat w pomiarach",
+            f"Od pomiaru **{znacznik_czasu}** zbierane są dane z: **{lista}**.",
+            kolor=0xC084FC,
+        )
+
+    skoki = anomalie["skoki"][:ALERT_MAKS_POL]
+    if skoki:
+        pola = [
+            (
+                s.capitalize(),
+                f"**{v}** online\nśr. {sr} → +{round((v - sr) / sr * 100)}%",
+            )
+            for s, v, sr in skoki
+        ]
+        wyslij_powiadomienie_discord(
+            "📈 Gwałtowny skok populacji",
+            f"Pomiar **{znacznik_czasu}** — możliwy event, najazd lub nowa aktualizacja.",
+            pola=pola,
+            kolor=0xFBBF24,
+        )
 
 
 def czy_przerwa_techniczna(teraz):
@@ -156,6 +311,24 @@ def zbierz_migawke(wymus=False):
         )
         return
 
+    # Analiza anomalii przed dopisaniem migawki (potrzebna jest historia sprzed pomiaru)
+    try:
+        nowe_wartosci = {s: wyniki_mapa.get(s, (None, None))[0] for s in wszystkie}
+        historia_laczna = _polacz_historie(
+            wczytaj_json(PLIK_HISTORII, []),
+            wczytaj_json(PLIK_HISTORII_PRYWATNE, []),
+        )
+        anomalie = wykryj_anomalie(
+            historia_laczna,
+            nowe_wartosci,
+            prog_proc=_env_int("DISCORD_ALERT_PROG_PROC", 50),
+            min_wzrost=_env_int("DISCORD_ALERT_MIN_WZROST", 50),
+            tylko_swiaty=_env_lista("DISCORD_ALERT_SWIATY") or None,
+        )
+    except Exception as e:  # analiza nigdy nie może zablokować zapisu danych
+        print(f"[Discord] Pominięto analizę anomalii: {type(e).__name__}")
+        anomalie = {"skoki": [], "nowe_swiaty": []}
+
     _zapisz_grupe_do_historii(
         publiczne,
         wyniki_mapa,
@@ -180,6 +353,43 @@ def zbierz_migawke(wymus=False):
         f"prywatne: {ok_priv}/{len(prywatne)}"
     )
 
+    if os.environ.get("DISCORD_WEBHOOK_URL", "").strip():
+        print(
+            f"[Discord] Skoki: {len(anomalie['skoki'])}, nowe światy: {len(anomalie['nowe_swiaty'])}"
+        )
+        powiadom_o_anomaliach(anomalie, znacznik_czasu)
+    else:
+        print("[Discord] Powiadomienia wyłączone (brak DISCORD_WEBHOOK_URL).")
+
+
+def _polacz_historie(*listy):
+    """Łączy historię publiczną i prywatną po znaczniku czasu (obsługuje stary format data + godzina)."""
+    mapa = {}
+    for lista in listy:
+        if not isinstance(lista, list):
+            continue
+        for w in lista:
+            if not isinstance(w, dict) or not w.get("data"):
+                continue
+            klucz = str(w["data"]).strip()
+            if w.get("godzina") and len(klucz) == 10:
+                klucz = f"{klucz} {w['godzina']}"
+            wpis = mapa.setdefault(
+                klucz, {"data": klucz, "skompresowane": False, "swiaty": {}}
+            )
+            if w.get("skompresowane"):
+                wpis["skompresowane"] = True
+            wpis["swiaty"].update(w.get("swiaty") or {})
+    return [mapa[k] for k in sorted(mapa)]
+
 
 if __name__ == "__main__":
+    if "--test-discord" in sys.argv:
+        ok = wyslij_powiadomienie_discord(
+            "✅ Test powiadomień MargoWorlds",
+            "Webhook działa. Alerty o skokach populacji i nowych światach będą trafiać na ten kanał.",
+            kolor=0x4ADE80,
+        )
+        print("Wysłano testowy komunikat." if ok else "Nie wysłano — sprawdź DISCORD_WEBHOOK_URL.")
+        sys.exit(0 if ok else 1)
     zbierz_migawke(wymus="--force" in sys.argv)

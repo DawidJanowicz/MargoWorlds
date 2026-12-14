@@ -43,7 +43,13 @@ Dokument kontekstowy opisujący architekturę, dotychczasowe wdrożenia, struktu
    * Panel `Kiedy najluźniej na moba?` (`#mobPanelTitle`): wybór świata (`state.mobWorld`, domyślnie `__AUTO__` = świat tabeli albo wykresu) i moba z `state.moby` w grupach Elity II / Herosi / Kolosi / Tytani. `computeBracketHourly()` liczy średnią `suma` przedziału moba dla każdej godziny osobno w dni robocze i weekendy, a `pickQuietHours()` wybiera Top 3 (opcjonalnie bez godzin 00–07). Godziny z mniej niż 3 pomiarami mają etykietę „mało danych”. Obok jest wykres słupkowy 24h.
    * Ograniczenie: kalkulator korzysta tylko z nieskompresowanych wpisów `historia_przedzialow*.json`, czyli z ostatnich ~30 dni. Starsze dane przedziałów są spłaszczane do `12:00` i pomijane.
    * Watchlista ma przyciski `Eksportuj` / `Importuj`. Kod ma format `MW1:` + Base64(UTF-8 JSON tablicy nicków). Import przyjmuje też surowy JSON albo listę nicków oddzielonych przecinkami lub nowymi liniami i **scala** ją z istniejącą listą (bez duplikatów, maks. 500 nicków, 40 znaków na nick).
-8. **Skanowanie światów prywatnych i baza mobów:**
+8. **Etap 3 roadmapy (alerty Discord, poprawki backendu):**
+   * `collector.py` przed dopisaniem migawki wywołuje `wykryj_anomalie()`. Skok to wartość ≥ średnia z 6 ostatnich nieskompresowanych pomiarów × (1 + `DISCORD_ALERT_PROG_PROC`/100) **i** wzrost ≥ `DISCORD_ALERT_MIN_WZROST`, przy średniej ≥ 20. Alert idzie tylko na zboczu narastającym (jeśli poprzedni pomiar też był skokiem, jest pomijany). „Nowy świat” to świat, którego klucz nigdy wcześniej nie wystąpił w historii.
+   * `wyslij_powiadomienie_discord()` wysyła Embed przez `requests.post` (timeout 10 s). Przy braku sekretu lub błędzie tylko loguje i nigdy nie blokuje zapisu danych. Adres webhooka nie jest wypisywany w logach. `python collector.py --test-discord` wysyła wiadomość testową.
+   * `scrape.yml` przekazuje `secrets.DISCORD_WEBHOOK_URL` oraz opcjonalne `vars.DISCORD_ALERT_PROG_PROC`, `vars.DISCORD_ALERT_MIN_WZROST`, `vars.DISCORD_ALERT_SWIATY`.
+   * `compact_data.py`: nowe `item_timestamp_str()` / `item_timestamp()` łączą stary format `data` + `godzina`. Wcześniej stare wpisy trafiałyby do profilu pod godzinę 00:00, a `purge_zero_snapshots()` przy zerowym starym wpisie usuwał cały dzień pomiarów.
+   * Do `requirements.txt` dodano `tzdata` (potrzebne dla `ZoneInfo` na Windowsie).
+9. **Skanowanie światów prywatnych i baza mobów:**
    * `config.py` ma funkcję `skanuj_i_zapisz_prywatne_swiaty()` (uruchamianą z CLI `main.py`), która wykrywa publicznie dostępne API światów prywatnych i dopisuje je do `data/swiaty_prywatne.json`. **Nie istnieje jeszcze** cotygodniowy workflow `scan_private.yml`, flaga `python config.py --scan` ani eksport `data/meta_swiaty.json` — klasyfikacja światów jest na razie zdublowana w `config.py` i na górze `app.js`.
    * Dodano `update_moby.py` parsujący wątki Ekipy Garmory z forum Margonem do `data/moby.json` (z responsywnymi tooltipami mobów przypisanymi do przedziałów poziomowych w tabeli).
 
@@ -202,7 +208,7 @@ Docelowo generowany przez `config.py` (`eksportuj_meta_swiaty()`):
   3. Dodać w pasku `watchlist-bar` przyciski **Eksportuj** (kopiowanie listy nicków do schowka) oraz **Importuj** (wklejenie i scalenie nicków z `localStorage`).
 * **Kryterium ukończenia:** Wybór dowolnego moba wyświetla Top 3 najcichsze godziny w dni robocze i weekendy; lista obserwowanych przenosi się jednym wklejeniem między komputerem a telefonem.
 
-### Etap 3: Alerty Discord Webhook i detekcja zmian w świecie gry (Backend / CI)
+### Etap 3: Alerty Discord Webhook i detekcja zmian w świecie gry (Backend / CI) — ✅ ZROBIONE
 * **Pliki do modyfikacji:** `collector.py`, `config.py`, `.github/workflows/scrape.yml`.
 * **Zakres prac:**
   1. Przekazać zmienną środowiskową `DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}` w kroku `collector.py` w `scrape.yml`.

@@ -29,6 +29,22 @@ def parse_timestamp(value: str) -> datetime | None:
     return None
 
 
+def item_timestamp_str(item: dict) -> str:
+    """
+    Pełny znacznik czasu wpisu. Najstarsze wpisy mają format
+    {"data": "2026-12-07", "godzina": "15:37"}, nowe {"data": "2026-12-07 15:37"}.
+    """
+    data = str(item.get("data", "")).strip()
+    godzina = str(item.get("godzina", "") or "").strip()
+    if godzina and len(data) == 10:
+        return f"{data} {godzina}"
+    return data
+
+
+def item_timestamp(item: dict) -> datetime | None:
+    return parse_timestamp(item_timestamp_str(item))
+
+
 def is_zero_snapshot(swiaty: dict) -> bool:
     if not isinstance(swiaty, dict) or not swiaty:
         return False
@@ -97,7 +113,7 @@ def purge_zero_snapshots() -> None:
             continue
         for item in entries:
             if isinstance(item, dict) and is_zero_snapshot(item.get("swiaty", {})):
-                ts = item.get("data")
+                ts = item_timestamp_str(item)
                 if ts:
                     dead_timestamps.add(ts)
 
@@ -112,7 +128,10 @@ def purge_zero_snapshots() -> None:
             entries = json.load(f)
         if not isinstance(entries, list):
             continue
-        cleaned = [item for item in entries if item.get("data") not in dead_timestamps]
+        cleaned = [
+            item for item in entries
+            if not (isinstance(item, dict) and item_timestamp_str(item) in dead_timestamps)
+        ]
         if len(cleaned) != len(entries):
             with path.open("w", encoding="utf-8") as f:
                 json.dump(cleaned, f, ensure_ascii=False, indent=2)
@@ -132,7 +151,7 @@ def compact_population_file(path: Path, cutoff: datetime, hourly_profile: dict) 
     old_by_day = defaultdict(list)
 
     for item in entries:
-        dt = parse_timestamp(str(item.get("data", "")))
+        dt = item_timestamp(item)
         if dt is None or dt >= cutoff:
             recent.append(item)
         else:
@@ -202,7 +221,7 @@ def compact_brackets_file(path: Path, cutoff: datetime) -> None:
     old_by_day = defaultdict(list)
 
     for item in entries:
-        dt = parse_timestamp(str(item.get("data", "")))
+        dt = item_timestamp(item)
         if dt is None or dt >= cutoff:
             recent.append(item)
         else:
