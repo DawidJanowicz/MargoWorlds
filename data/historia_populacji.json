@@ -3448,5 +3448,33 @@
       "zemyna": 50,
       "zorza": 72
     }
+  },
+  {
+    "data": "2026-12-29 14:43",
+    "czy_weekend": false,
+    "swiaty": {
+      "aether": 100,
+      "aldous": 81,
+      "berufs": 55,
+      "brutal": 33,
+      "classic": 240,
+      "fobos": 81,
+      "gefion": 87,
+      "gordion": 231,
+      "hutena": 126,
+      "jaruna": 128,
+      "katahha": 146,
+      "lelwani": 165,
+      "luvia": 875,
+      "majuna": 190,
+      "nerthus": 34,
+      "nomada": 111,
+      "perkun": 114,
+      "tarhuna": 162,
+      "telawel": 122,
+      "tempest": 81,
+      "zemyna": 80,
+      "zorza": 139
+    }
   }
 ]
