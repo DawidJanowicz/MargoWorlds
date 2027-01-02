@@ -2123,5 +2123,22 @@
       "unia": 41,
       "valhalla": 7
     }
+  },
+  {
+    "data": "2027-01-02 16:30",
+    "czy_weekend": true,
+    "swiaty": {
+      "hades": 8,
+      "helios": 27,
+      "inferno": 8,
+      "legion": 8,
+      "mordor": 31,
+      "nexos": 27,
+      "orchidea": 3,
+      "pandora": 286,
+      "syberia": 58,
+      "unia": 99,
+      "valhalla": 24
+    }
   }
 ]
